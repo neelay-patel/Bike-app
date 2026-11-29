@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import HealthKit
 import SwiftUI
@@ -33,7 +34,15 @@ enum WatchWorkout {
         let w = CustomWorkout(activity: .cycling, location: s.indoor ? .indoor : .outdoor, displayName: s.title,
                               warmup: warm.map { step($0, alert: false) }, blocks: blocks,
                               cooldown: cool.map { step($0, alert: false) })
-        return WorkoutPlan(.custom(w))
+        return WorkoutPlan(.custom(w), id: planID(s.id))
+    }
+
+    /// A fixed id for the session's workout, so the finished ride says which session it was started as (the
+    /// backend's train.plan_id makes the same one): the first 16 bytes of SHA-256 of "kova-session:<id>".
+    static func planID(_ sessionId: String) -> UUID {
+        let d = Array(SHA256.hash(data: Data("kova-session:\(sessionId)".utf8)))
+        return UUID(uuid: (d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7], d[8], d[9], d[10], d[11], d[12], d[13],
+                           d[14], d[15]))
     }
 
     /// Easy steps are recovery; everything else is work, with its watts (or heart rate) as the range to hold.

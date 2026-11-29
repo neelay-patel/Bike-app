@@ -1083,7 +1083,14 @@ class Backend:
         # By jobs (docs/train-method.md): each ride's jobs fill the week's sessions of the same job, whatever the
         # workout and the day; partly done leaves the rest open.
         rides.sort(key=lambda r: r["start"])
-        m = train.count_jobs(week["sessions"], rides, {r: s for r, s in moved.items()})
+        started = {}
+        for f in c["feats"]:
+            if f["ride_id"] in {r["ride_id"] for r in rides} and f.get("workout"):
+                d = datetime.fromtimestamp(f["start"], c["tz"]).date().isoformat()
+                sid = train.started_as(week["sessions"], f["workout"], d)
+                if sid:
+                    started[f["ride_id"]] = sid
+        m = train.count_jobs(week["sessions"], rides, {r: s for r, s in moved.items()}, started)
         by_ride = {r["ride_id"]: r for r in rides}
         for r in rides:
             r["counts_for"] = m["ride_jobs"].get(r["ride_id"], [])
@@ -1690,7 +1697,8 @@ class Backend:
                     if ride_id in (s.get("counted") or {}).get("rides", [(s.get("counted") or {}).get("ride_id")]):
                         against = self._ridden_against(user_id, c, s, f.get("work"), ride_id)
                         counted = {"session_id": s["id"], "title": s["title"], "kind": s["kind"],
-                                   "reason": s["counted"]["reason"], "by_hand": s["counted"].get("by_hand", False)}
+                                   "reason": s["counted"]["reason"], "by_hand": s["counted"].get("by_hand", False),
+                                   "started": s["counted"].get("started", False)}
                         intent = s["kind"]
         earlier = [x for x in c["feats"] if x["start"] < f["start"]]
         contrib = feedback.contribution(f, earlier, ftp)
@@ -1790,7 +1798,8 @@ class Backend:
             "ride": {"weekday": td.WEEKDAY[d.weekday()], "indoor": bool(note["indoor"]), **did,
                      "what_it_was": note["kind_title"], "how_we_know": note["reason"],
                      "what_this_kind_of_riding_builds": BUILDS.get(note["kind"])},
-            "counted_as": ({"session": note["counted"]["title"], "set_by_rider": note["counted"]["by_hand"]}
+            "counted_as": ({"session": note["counted"]["title"], "set_by_rider": note["counted"]["by_hand"],
+                            "started_as_this_session_on_the_watch": note["counted"].get("started", False)}
                            if note["counted"] else None),
             "new_bests": [b for b in note["means"]],
             "goal": ({"title": goal["title"], "in_the_riders_words": goal.get("words"), "weeks_left": goal.get("weeks_left"),
@@ -2458,17 +2467,15 @@ class Backend:
         if q:
             out["questions"] = [q]
             return out
-        box = gen.bbox_for(ask)
-        prefs = gen.prefs_for(ask)
-        if self.area_source:
-            g, stops, names = self.area_source(box, prefs)
-        else:
-            from rideengine.routes.router import Graph
-            g, stops, names = Graph.around(box, prefs=prefs), gen.pois_in(box), places.load(box)
-        if not g.edges:
-            raise ValueError("Planning works where we have our own map (Ontario) for now.")
         heights = self.heights or Heights()
-        opts = gen.routes(ask, g, stops, names, heights=heights)
+        if self.area_source:
+            box = gen.bbox_for(ask)
+            g, stops, names = self.area_source(box, gen.prefs_for(ask))
+            if not g.edges:
+                raise ValueError("Planning works where we have our own map (Ontario) for now.")
+            opts = gen.routes(ask, g, stops, names, heights=heights)
+        else:
+            opts = _in_own_process(gen.routes_around, ask)
         if not opts:
             raise ValueError("Couldn't make a route from there; try another start or distance.")
         made = []
@@ -2766,3 +2773,28 @@ def _feel(session: dict) -> Optional[str]:
         head, sep, rest = feel.partition(";") if ";" in feel else feel.rstrip(".").partition("\0")
         feel = f"{head} ({watts}){sep}{rest}" + ("" if sep else ".")
     return feel
+
+
+def _in_own_process(fn, *args):
+    """Run fn(*args) in a fresh process and return its result. A city's roads for a long loop can take most of
+    the server's memory: if the work runs out, only that process dies, and the rider gets a message instead of
+    the server restarting (a 502). The process ends afterwards, so the memory goes back too."""
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+    from concurrent.futures.process import BrokenProcessPool
+    with ProcessPoolExecutor(max_workers=1, mp_context=multiprocessing.get_context("spawn"),
+                             initializer=_first_to_go) as pool:
+        try:
+            return pool.submit(fn, *args).result()
+        except BrokenProcessPool:
+            raise ValueError("That's too much map to plan over in one go. Try a shorter ride, "
+                             "or start outside the city.") from None
+
+
+def _first_to_go():
+    """If memory runs out, the system stops this process, never the server (Linux; elsewhere it's skipped)."""
+    try:
+        with open("/proc/self/oom_score_adj", "w") as f:
+            f.write("1000")
+    except OSError:
+        pass

@@ -46,6 +46,9 @@ class Recording:
     origin: str = ""
     # Heart rate in the minutes after the workout ended (Apple Watch keeps measuring), for recovery.
     after: list[Sample] = field(default_factory=list)
+    # The workout the rider followed, when the device says: a Kova session sent to the Watch,
+    # {"name": "Group ride", "plan_id": "<uuid>"} (the plan id comes from the session's id, see train.plan_id).
+    workout: dict = field(default_factory=dict)
 
     def channels(self) -> set[str]:
         present = set()
@@ -79,6 +82,8 @@ class Ride:
     # recording the riding (merge.py), e.g. a Watch started before Zwift:
     # [{"where": "before", "source": "apple_watch", "start": ..., "end": ..., "minutes": 4.7, "km": 2.3}]
     added: list = field(default_factory=list)
+    # The workout the rider followed on one of the devices (Recording.workout), or {}.
+    workout: dict = field(default_factory=dict)
 
     def to_json(self) -> str:
         return json.dumps(asdict(self))

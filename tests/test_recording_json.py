@@ -155,3 +155,17 @@ def test_fuller_recording_wins_when_a_source_appears_twice():
                                 "totals": {"distance_m": 24000.0, "ascent_m": 90.0}})
     r = build_rides([copy, fit])[0]
     assert r.totals["distance_m"] == 25000 and r.totals["ascent_m"] == 118
+
+
+def test_the_followed_workout_reaches_the_ride():
+    d = {"format": FORMAT, "source": "apple_watch", "device": "Apple Watch", "start": 1000.0, "end": 1600.0,
+         "indoor": True, "origin": "healthkit:x", "totals": {"distance_m": 5000.0},
+         "samples": [{"t": 1000.0 + i, "hr": 120.0, "power": 150.0, "cadence": 85.0} for i in range(0, 600, 2)],
+         "workout": {"name": "Group ride", "plan_id": "f431ada3-1368-4123-d515-9dc6fe3c4b53", "other": 1}}
+    rec = recording_from_dict(d)
+    assert rec.workout == {"name": "Group ride", "plan_id": "f431ada3-1368-4123-d515-9dc6fe3c4b53"}
+    assert recording_to_dict(rec)["workout"] == rec.workout
+    (ride,) = build_rides([rec])
+    assert ride.workout == rec.workout
+    plain = recording_from_dict({k: v for k, v in d.items() if k != "workout"})
+    assert plain.workout == {} and "workout" not in recording_to_dict(plain)

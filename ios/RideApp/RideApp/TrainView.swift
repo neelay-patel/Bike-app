@@ -40,6 +40,9 @@ struct TrainView: View {
                                 NextCard(today: t, text: then, plan: model.plan).arrive(2)
                             }
                         }
+                        if let r = model.recovery?.readiness, r.status != "unknown" {
+                            ReadinessLine(readiness: r).arrive(2)
+                        }
                         if let r = t.review {
                             NavigationLink { ReviewView(week: r.weekStart) } label: { ReviewCardView(card: r) }
                                 .buttonStyle(.plain).arrive(3)
@@ -1062,6 +1065,9 @@ struct RideNoteView: View {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(c.title).font(Theme.text(17, .semibold)).foregroundStyle(Theme.ink)
                         if c.byHand { Text("· by you").font(Theme.text(14)).foregroundStyle(Theme.inkMuted) }
+                        else if c.started == true {
+                            Text("· started on your Watch").font(Theme.text(14)).foregroundStyle(Theme.inkMuted)
+                        }
                     }
                 } else if let t = n.toward {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {

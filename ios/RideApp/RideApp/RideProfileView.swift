@@ -157,6 +157,9 @@ struct ProfilesPanel: View {
     let profile: RideProfile
     @Binding var scrub: Scrub
     @State private var replaying: Task<Void, Never>?
+    /// During a replay the big number moves on a few times a second, so it can be read (28 Nov 2026: at every
+    /// step it was a blur); the dot and the charts still move smoothly.
+    @State private var replayAt: Int?
     @State private var chartWidth: CGFloat = 300
 
     private var focus: String {
@@ -212,7 +215,7 @@ struct ProfilesPanel: View {
 
     private func bigNumber(_ info: ProfileChannel.Info) -> some View {
         let elevation = focus == "e"
-        let at = scrub.idx
+        let at = replayAt ?? scrub.idx
         let series = profile.series(focus)
         let label: String = elevation
             ? (at.map { "Climbed · \(minutesLabel($0, profile.stepS)) in" } ?? "Climbed · whole ride")
@@ -400,6 +403,7 @@ struct ProfilesPanel: View {
         DragGesture(minimumDistance: 0)
             .onChanged { g in
                 replaying?.cancel()
+                replayAt = nil
                 // The charts and the lines under them are all as wide as the big chart.
                 let f = min(1, max(0, g.location.x / max(1, chartWidth)))
                 let i = Int((f * Double(profile.count - 1)).rounded())
@@ -412,14 +416,20 @@ struct ProfilesPanel: View {
         let n = profile.count
         guard n > 1 else { return }
         replaying = Task { @MainActor in
-            let step = max(1, n / 140)
-            var i = 0
+            // About 8 seconds for the whole ride; the number takes a new value every 12 frames (0.4 s).
+            let frames = 240
+            let step = max(1, n / frames)
+            var i = 0, frame = 0
             scrub.span = nil
+            replayAt = 0
             while i < n - 1 && !Task.isCancelled {
                 i = min(n - 1, i + step)
                 scrub.idx = i
-                try? await Task.sleep(for: .milliseconds(30))
+                if frame % 12 == 0 || i == n - 1 { replayAt = i }
+                frame += 1
+                try? await Task.sleep(for: .milliseconds(33))
             }
+            replayAt = nil
         }
     }
 }

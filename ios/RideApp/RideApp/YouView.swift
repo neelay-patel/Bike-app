@@ -37,7 +37,9 @@ struct YouView: View {
                         SectionTitle("Your four numbers")
                         HeadlineCard(headline: headline)
                     }
-                    if let recovery = model.recovery, recovery.hasAnything {
+                    if let recovery = model.recovery, let f = recovery.fitness, !f.rows.isEmpty {
+                        FitnessSection(recovery: recovery, fitness: f)
+                    } else if let recovery = model.recovery, recovery.hasAnything {
                         RecoverySection(recovery: recovery)
                     }
                     if let c = model.collection, !c.badges.isEmpty {

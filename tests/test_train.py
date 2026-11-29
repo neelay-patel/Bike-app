@@ -327,3 +327,28 @@ def test_rides_fill_the_weeks_jobs_whatever_the_workout():
     assert m["counted"]["sun"]["ride_id"] == "e" and m["extra"] == ["x"]
     m = train.count_jobs(week, [jr("tue", "2026-11-24", _job("punch", 9))], {"tue": "wed"})
     assert m["counted"] == {"wed": {"ride_id": "tue", "rides": ["tue"], "reason": None, "by_hand": True}}
+
+
+def test_a_ride_started_as_a_session_on_the_watch_counts_as_it():
+    # 28 Nov 2026: the rider started "Group ride" on the Watch; the riding looked like sweet spot (hold), but it
+    # counts as the group ride. The session's plan id finds it; a name alone finds the nearest of that name.
+    from rideengine.analysis import plan as p
+    week = [{"id": "wed", "date": "2026-11-25", "title": "Sweet spot", **p.workout("steady", 0.0, 55, True)},
+            {"id": "fri", "date": "2026-11-27", "title": "Group ride", **p.workout("group", 0.0, 75, True)}]
+    assert train.started_as(week, {"plan_id": train.plan_id("fri").upper()}, "2026-11-28") == "fri"
+    assert train.started_as(week, {"name": "group ride"}, "2026-11-28") == "fri"
+    assert train.started_as(week, {"name": "Some Zwift workout"}, "2026-11-28") is None
+    assert train.started_as(week, None, "2026-11-28") is None
+    ride = jr("sat", "2026-11-28", _job("hold", 25))
+    m = train.count_jobs(week, [ride])
+    assert m["counted"]["wed"]["ride_id"] == "sat"
+    m = train.count_jobs(week, [ride], started={"sat": "fri"})
+    assert m["counted"] == {"fri": {"ride_id": "sat", "rides": ["sat"], "reason": None, "started": True}}
+    # The rider's own call still wins.
+    m = train.count_jobs(week, [ride], {"sat": "wed"}, started={"sat": "fri"})
+    assert m["counted"]["wed"]["by_hand"] and "fri" not in m["counted"]
+
+
+def test_plan_id_matches_the_iphone_app():
+    # ios WatchWorkout.planID("2026-11-27-group"), worked out with Swift's CryptoKit on 28 Nov 2026.
+    assert train.plan_id("2026-11-27-group") == "f431ada3-1368-4123-d515-9dc6fe3c4b53"

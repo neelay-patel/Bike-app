@@ -14,6 +14,8 @@ Times are unix seconds (UTC). Heart rate may come as its own samples between rou
 same way the Apple Health export importer does it; the merge step aligns it.
 "after": optional heart-rate samples ({"t", "hr"}) from the minutes after the workout ended, for
 recovery (rideengine/analysis/wellness.py).
+"workout": optional, the workout the rider followed ({"name", "plan_id"}), e.g. a Kova session started on the
+Watch; the ride then counts as that session.
 Unknown keys are ignored so the phone can add fields before the engine knows about them.
 """
 from __future__ import annotations
@@ -74,9 +76,12 @@ def recording_from_dict(d: dict) -> Recording:
         if isinstance(s, dict) and s.get("t") is not None and s.get("hr") is not None:
             after.append(Sample(t=_num(s["t"], f"after[{i}].t"), hr=_num(s["hr"], f"after[{i}].hr")))
     after.sort(key=lambda s: s.t)
+    w = d.get("workout") if isinstance(d.get("workout"), dict) else {}
+    workout = {k: str(w[k])[:120] for k in ("name", "plan_id") if w.get(k)}
     return Recording(source=source, device=str(d.get("device") or source), start=start, end=end,
                      sport=str(d.get("sport") or "cycling"), indoor=bool(d.get("indoor", False)),
-                     samples=samples, totals=totals, origin=str(d.get("origin") or ""), after=after)
+                     samples=samples, totals=totals, origin=str(d.get("origin") or ""), after=after,
+                     workout=workout)
 
 
 def recording_to_dict(rec: Recording) -> dict:
@@ -85,6 +90,8 @@ def recording_to_dict(rec: Recording) -> dict:
     d["after"] = [{"t": s["t"], "hr": s["hr"]} for s in d["after"] if s.get("hr") is not None]
     if not d["after"]:
         del d["after"]
+    if not d["workout"]:
+        del d["workout"]
     return {"format": FORMAT, **d}
 
 

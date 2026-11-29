@@ -261,13 +261,14 @@ def _main_network(g: Graph) -> set[int]:
 
 def _onto_road(g: Graph, main: set[int], lat: float, lon: float, within: float = 2500):
     """The nearest point on the main road network (rural roads can be 2 km apart), or None."""
-    from .router import _cell, _project
+    from .router import SEG_BITS, SEG_MAX, _cell, _project
     best = None
     ci, cj = _cell(lat, lon)
     reach = int(within / 200) + 1
     for di in range(-reach, reach + 1):
         for dj in range(-reach, reach + 1):
-            for e, j in g.seg_grid.get((ci + di, cj + dj), ()):
+            for packed in g.seg_grid.get((ci + di, cj + dj), ()):
+                e, j = packed >> SEG_BITS, packed & SEG_MAX
                 if e not in main:
                     continue
                 geom = g.edges[e][4]
@@ -546,6 +547,18 @@ def _out_back_cands(ask: Ask, g: Graph, main: set, start, pois: list[dict], plac
                     if c2:
                         cands.append(c2)
     return cands
+
+
+def routes_around(ask: Ask) -> list[Option]:
+    """Load the map around the ask and make the routes (best first). Runs in a process of its own on the server
+    (backend/service.py), so a big city area can't take the server down with it."""
+    from .. import places as place_names
+    from .elevation import Heights
+    box = bbox_for(ask)
+    g = Graph.around(box, prefs=prefs_for(ask))
+    if not g.edges:
+        raise ValueError("Planning works where we have our own map (Ontario) for now.")
+    return routes(ask, g, pois_in(box), place_names.load(box), heights=Heights())
 
 
 def routes(ask: Ask, g: Graph, pois: list[dict], places: list[dict] | None = None, n: int = 3,

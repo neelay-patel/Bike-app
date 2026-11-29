@@ -204,7 +204,8 @@ def merge(group_: list[Recording]) -> Ride:
 
     return Ride(start=samples[0].t, end=samples[-1].t, sport=base.sport,
                 indoor=all(r.indoor for r in group_), samples=samples, totals=totals,
-                provenance=provenance, recordings=[r.origin for r in group_], excluded=excluded, added=added)
+                provenance=provenance, recordings=[r.origin for r in group_], excluded=excluded, added=added,
+                workout=next((dict(r.workout) for r in group_ if r.workout), {}))
 
 
 def _riding_samples(rec: Recording) -> list[Sample]:

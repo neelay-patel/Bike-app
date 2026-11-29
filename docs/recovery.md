@@ -24,6 +24,9 @@ Never sleep, other workouts, or anything else. Recovery data is never shown to o
   against the rider's own usual range (mean ± 1 SD of the 60 days before, 14+ days of readings needed);
   a one-line readiness from the two together; VO2 max latest and 90-day change; heart-rate recovery after
   rides, best, and whether it's getting faster. Ride notes add "your fastest heart-rate recovery yet".
+- **Is it going the right way** (`wellness.fitness()`, You and Efforts): HRV, resting heart rate and Cardio
+  Recovery as 4-week averages, because single readings bounce. **VO2 max as Apple Health shows it** (28 Nov 2026):
+  now is the latest reading, each earlier week its highest, so the best is Health's highest reading.
 - Rule-based text, always "training guidance from your own data, not medical advice".
 
 ## Things to know

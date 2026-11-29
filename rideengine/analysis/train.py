@@ -550,16 +550,45 @@ def _slot_want(session: dict, long_min: float | None) -> float:
     return job_minutes(session).get(job) or JOB_WANT_MIN.get(job, 5)
 
 
-def count_jobs(sessions: list[dict], rides: list[dict], overrides: dict | None = None) -> dict:
+def plan_id(session_id: str) -> str:
+    """The id a session's Watch workout carries (ios WatchWorkout.planID makes the same one), so a ride started
+    from it can be told apart from any other ride."""
+    import hashlib
+    import uuid
+    return str(uuid.UUID(bytes=hashlib.sha256(f"kova-session:{session_id}".encode()).digest()[:16]))
+
+
+def started_as(sessions: list[dict], workout: dict | None, day: str) -> str | None:
+    """The session a ride was started as on the Watch ({"name", "plan_id"} from the recording): the one whose
+    plan id it carries, else an open-titled one of the same name, nearest the ride's day. None otherwise."""
+    if not workout:
+        return None
+    pid = (workout.get("plan_id") or "").lower()
+    riding = [s for s in sessions if not s.get("off_bike")]
+    for s in riding:
+        if pid and plan_id(s["id"]) == pid:
+            return s["id"]
+    name = (workout.get("name") or "").strip().lower()
+    named = [s for s in riding if name and (s.get("title") or "").strip().lower() == name]
+    if not named:
+        return None
+    return min(named, key=lambda s: (abs((_d(s["date"]) - _d(day)).days), s["date"]))["id"]
+
+
+def count_jobs(sessions: list[dict], rides: list[dict], overrides: dict | None = None,
+               started: dict | None = None) -> dict:
     """The week by jobs, not workouts: each ride's jobs (jobs_done) fill the week's sessions of the same job,
     whatever the workout and whatever the day. sessions: the week's planned sessions; rides: the week's rides,
     oldest first, each {"ride_id", "date", "jobs": jobs_done(...) or None}; overrides: {ride_id: session_id or
-    None} set by the rider. A session is done when its job is done in full, by one ride or several; partly done
+    None} set by the rider; started: {ride_id: session_id} for rides the rider started as that session on the
+    Watch (started_as), which count as it like a ride moved by hand. A session is done when its job is done in
+    full, by one ride or several; partly done
     leaves the rest open, said in a line. Returns {"counted": {session_id: {"ride_id", "rides", "reason",
     "by_hand"?}}, "progress": {session_id: {"job", "have_min", "want_min", "left_min", "line", "rides"}},
     "extra": [ride_id], "ride_jobs": {ride_id: [{"job", "session_id"}]}}."""
     from .plan import JOB_OF
     overrides = overrides or {}
+    started = {r: s for r, s in (started or {}).items() if r not in overrides}
     slots = {s["id"]: {"session": s, "job": JOB_OF.get(s["kind"]), "want": _slot_want(s, None), "have": 0.0,
                        "rides": []} for s in sessions if not s.get("off_bike")}
     counted: dict[str, dict] = {}
@@ -574,6 +603,11 @@ def count_jobs(sessions: list[dict], rides: list[dict], overrides: dict | None =
                 ride_jobs[rid] = [{"job": slots[sid]["job"], "session_id": sid}]
             else:
                 extra.append(rid)
+            continue
+        sid = started.get(rid)
+        if sid in slots and sid not in counted:   # started as this session: it counts as it, whatever it held
+            counted[sid] = {"ride_id": rid, "rides": [rid], "reason": None, "started": True}
+            ride_jobs[rid] = [{"job": slots[sid]["job"], "session_id": sid}]
             continue
         used = []
         for j in (r.get("jobs") or {}).get("jobs", []):

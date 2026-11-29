@@ -1,0 +1,405 @@
+import SwiftUI
+
+/// Is it going the right way? (27 Nov 2026, canvas "Fourth pass".) HRV, resting heart rate, VO2 max and
+/// Cardio Recovery as weeks of dots: each column a week's 4-week average, the column 13 weeks back in grey,
+/// this week's coloured by better or worse, your best topped in yellow. Arrows follow the number; colour
+/// and words say better or worse (resting heart rate going down is better). From GET /v1/recovery's
+/// `fitness`; only ever shown to the rider, never on a share image.
+
+enum FitnessColors {
+    static let worse = Color(hex: 0xC2304D)
+    static let yellow = Color(hex: 0xF2C230)
+    static let pink = Color(hex: 0xF2A3B8)
+    static let dim = Color(hex: 0xD8CFD1)
+    static let then = Color(hex: 0x9A8F93)
+
+    static func status(_ s: String) -> Color {
+        switch s {
+        case "better": Theme.cobalt
+        case "worse": worse
+        default: Theme.inkSoft
+        }
+    }
+}
+
+/// Columns of dots, one per week, rising in a column at a time.
+struct DotWeeks: View {
+    let row: RecoverySummary.Fitness.Row
+    var last: Int? = nil          // only the last n weeks
+    var rows = 8
+    var dot: CGFloat = 7
+    var gap: CGFloat = 2
+    var now: Color
+    var dim = FitnessColors.dim
+    var then = FitnessColors.then
+    var best: Color? = FitnessColors.yellow
+    var columnGap: CGFloat? = nil
+    @State private var shown = false
+
+    private var start: Int { last.map { max(0, row.weeks.count - $0) } ?? 0 }
+
+    var body: some View {
+        let weeks = Array(row.weeks[start...])
+        let known = weeks.compactMap { $0 }
+        let lo = known.min() ?? 0, hi = known.max() ?? 1
+        HStack(alignment: .bottom, spacing: columnGap ?? 0) {
+            ForEach(weeks.indices, id: \.self) { j in
+                let i = start + j
+                let n = weeks[j].map { 1 + Int((($0 - lo) / max(hi - lo, 0.0001) * Double(rows - 1)).rounded()) } ?? 0
+                let isLast = i == row.weeks.count - 1
+                let base = isLast ? now : (i == row.thenIndex ? then : dim)
+                VStack(spacing: gap) {
+                    ForEach(0..<n, id: \.self) { k in
+                        Circle()
+                            .fill(k == 0 && i == row.bestIndex && !isLast && best != nil ? best! : base)
+                            .frame(width: dot, height: dot)
+                    }
+                }
+                .frame(maxWidth: columnGap == nil ? .infinity : nil)
+                .scaleEffect(x: 1, y: shown ? 1 : 0.01, anchor: .bottom)
+                .opacity(shown ? 1 : 0)
+                .animation(.spring(response: 0.5, dampingFraction: 0.7).delay(0.15 + Double(j) * 0.025), value: shown)
+            }
+        }
+        .frame(height: CGFloat(rows) * (dot + gap), alignment: .bottom)
+        .onAppear { shown = true }
+        .accessibilityHidden(true)
+    }
+}
+
+/// The arrow in its disc: the number's direction, coloured by better or worse.
+struct FitnessArrow: View {
+    let direction: String
+    let status: String
+    var size: CGFloat = 26
+
+    var body: some View {
+        let fg = status == "steady" || status == "unknown" ? Theme.label : FitnessColors.status(status)
+        let bg: Color = status == "better" ? Color(hex: 0xE3E8F7) : status == "worse" ? Color(hex: 0xFBE3E8) : Color(hex: 0xECE6E7)
+        Image(systemName: direction == "up" ? "arrow.up" : direction == "down" ? "arrow.down" : "minus")
+            .font(.system(size: size * 0.5, weight: .bold))
+            .foregroundStyle(fg)
+            .frame(width: size, height: size)
+            .background(bg, in: Circle())
+            .accessibilityHidden(true)
+    }
+}
+
+enum FitnessFormat {
+    static func value(_ v: Double, _ decimals: Int) -> String { Format.number(v, decimals: decimals) }
+    static func unit(_ u: String) -> String { u }
+}
+
+// MARK: - You
+
+/// The fitness and recovery card in You.
+struct FitnessSection: View {
+    let recovery: RecoverySummary
+    let fitness: RecoverySummary.Fitness
+    @State private var open: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Fitness and recovery").font(Theme.heading(28)).foregroundStyle(Theme.ink)
+            if let text = fitness.text {
+                HStack(spacing: 10) {
+                    HStack(spacing: 4) {
+                        ForEach(fitness.rows) { FitnessArrow(direction: $0.direction, status: $0.status) }
+                    }
+                    Text(text).font(Theme.text(16, .medium)).foregroundStyle(Theme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.top, 4).padding(.bottom, 6)
+                .accessibilityElement(children: .combine)
+            }
+            ForEach(fitness.rows) { row in
+                Divider().overlay(Theme.line)
+                rowView(row)
+                    .contentShape(Rectangle())
+                    .onTapGesture { withAnimation(.snappy) { open = open == row.kind ? nil : row.kind } }
+            }
+            legend.padding(.top, 8)
+            Text(recovery.disclaimer).font(Theme.mono(11)).foregroundStyle(Theme.label).padding(.top, 2)
+        }
+        .padding(16)
+        .surfaceCard()
+    }
+
+    private func rowView(_ row: RecoverySummary.Fitness.Row) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(row.name).font(Theme.text(15, .semibold)).foregroundStyle(Theme.ink)
+                    MonoLabel(row.sub).font(Theme.mono(10))
+                }
+                Spacer(minLength: 8)
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    Text(FitnessFormat.value(row.now, row.decimals))
+                        .font(Theme.text(30, .semibold)).monospacedDigit().foregroundStyle(Theme.ink)
+                    Text(row.unit).font(Theme.text(12)).foregroundStyle(Theme.label)
+                }
+            }
+            DotWeeks(row: row, now: FitnessColors.status(row.status))
+            months(row)
+            (Text(row.word).font(Theme.text(14, .semibold)) + Text(" · " + row.text).font(Theme.text(14)))
+                .foregroundStyle(FitnessColors.status(row.status))
+                .fixedSize(horizontal: false, vertical: true)
+            if open == row.kind, let detail = detail(row) {
+                Text(detail).font(Theme.text(13)).foregroundStyle(Theme.inkMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(.opacity)
+            }
+        }
+        .padding(.vertical, 10)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(row.name), \(FitnessFormat.value(row.now, row.decimals)) \(row.unit). \(row.word), \(row.text).")
+    }
+
+    /// Month names under the columns, where a month starts.
+    private func months(_ row: RecoverySummary.Fitness.Row) -> some View {
+        let n = row.weeks.count
+        let cal = Calendar.current
+        let today = Date()
+        let names: [String] = (0..<n).map { i in
+            guard i > 0, i < n - 1,
+                  let d = cal.date(byAdding: .day, value: -7 * (n - 1 - i), to: today),
+                  let p = cal.date(byAdding: .day, value: -7, to: d),
+                  cal.component(.month, from: d) != cal.component(.month, from: p) else { return "" }
+            return d.formatted(.dateTime.month(.abbreviated)).uppercased()
+        }
+        return HStack(spacing: 0) {
+            ForEach(names.indices, id: \.self) { i in
+                Text(names[i]).font(Theme.mono(9)).foregroundStyle(Theme.label)
+                    .fixedSize().frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    /// Today's reading and its usual range, when you tap a row.
+    private func detail(_ row: RecoverySummary.Fitness.Row) -> String? {
+        let t: RecoverySummary.Trend? = switch row.kind {
+        case "hrv_sdnn": recovery.hrvSdnn
+        case "resting_hr": recovery.restingHr
+        case "vo2max": recovery.vo2max
+        case "hr_recovery_1min": recovery.hrRecovery1Min
+        default: nil
+        }
+        var parts: [String] = []
+        if let t, let latest = t.latest {
+            parts.append("Latest reading \(FitnessFormat.value(latest, row.decimals)) \(row.unit)")
+            if let lo = t.low, let hi = t.high {
+                parts.append("usual lately \(FitnessFormat.value(lo, row.decimals))–\(FitnessFormat.value(hi, row.decimals))")
+            }
+        }
+        if let then = row.then {
+            parts.append("\(row.thenMonth): \(FitnessFormat.value(then, row.decimals))")
+        }
+        parts.append("best \(FitnessFormat.value(row.best, row.decimals))")
+        var s = parts.joined(separator: " · ") + "."
+        if row.kind == "vo2max", let note = recovery.vo2max.note { s += " " + note }
+        return s
+    }
+
+    private var legend: some View {
+        HStack(spacing: 14) {
+            key(FitnessColors.then, fitness.since?.uppercased() ?? "THEN")
+            key(Theme.cobalt, "THIS WEEK")
+            key(FitnessColors.yellow, "YOUR BEST")
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func key(_ c: Color, _ s: String) -> some View {
+        HStack(spacing: 5) {
+            Circle().fill(c).frame(width: 8, height: 8)
+            Text(s).font(Theme.mono(10)).tracking(1).foregroundStyle(Theme.label)
+        }
+    }
+}
+
+// MARK: - Efforts
+
+/// The fitness card at the foot of Efforts: cobalt, dot grid, a big count and four tiny week charts.
+struct FitnessCard: View {
+    let fitness: RecoverySummary.Fitness
+
+    var body: some View {
+        Button { TabRouter.shared.tab = 2 } label: {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    MonoLabel("Your fitness" + (fitness.since.map { " · since \($0)" } ?? ""), color: Theme.cobaltSoft)
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.cobaltSoft)
+                }
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text("\(fitness.better)").font(Theme.hero(60)).foregroundStyle(FitnessColors.yellow)
+                    Text("of \(fitness.counted) getting better").font(Theme.heading(26)).foregroundStyle(.white)
+                }
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible())], alignment: .leading, spacing: 12) {
+                    ForEach(fitness.rows) { row in
+                        HStack(alignment: .bottom, spacing: 10) {
+                            DotWeeks(row: row, last: 14, rows: 4, dot: 4, gap: 2,
+                                     now: row.status == "better" ? FitnessColors.yellow
+                                        : row.status == "worse" ? FitnessColors.pink : .white,
+                                     dim: Color(hex: 0x5B74BD), then: Color(hex: 0xB9C6EC), best: nil, columnGap: 1)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(FitnessFormat.value(row.now, row.decimals)).font(Theme.hero(21)).foregroundStyle(.white)
+                                Text(row.short.uppercased()).font(Theme.mono(9.5)).tracking(1).foregroundStyle(Theme.cobaltSoft)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(DotGround().clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Your fitness: \(fitness.text ?? ""). Opens You.")
+    }
+}
+
+/// Cobalt with a grid of soft dots, like the card's map.
+private struct DotGround: View {
+    var body: some View {
+        Canvas { ctx, size in
+            ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Theme.cobalt))
+            let step: CGFloat = 16
+            var y: CGFloat = step / 2
+            while y < size.height {
+                var x: CGFloat = step / 2
+                while x < size.width {
+                    ctx.fill(Path(ellipseIn: CGRect(x: x - 1.4, y: y - 1.4, width: 2.8, height: 2.8)),
+                             with: .color(Color(hex: 0x3352A6)))
+                    x += step
+                }
+                y += step
+            }
+        }
+    }
+}
+
+/// "How was your ride?" at the end of Efforts: the one thing the data can't tell, for the newest ride, until
+/// it's answered. The same answers as the ride's full read; they shape the next days and the hard sessions'
+/// watts. Once answered, it says what changed, and folds away the next day.
+struct RideFeelCard: View {
+    let ride: RideSummary
+    @EnvironmentObject var model: AppModel
+    @AppStorage("efforts.feelAnswered") private var answered = ""   // "rideId|yyyy-MM-dd"
+    @State private var note: TrainNote?
+    @State private var saving = false
+
+    private var today: String { Date().formatted(.iso8601.year().month().day()) }
+    private var answeredHereToday: Bool { answered == "\(ride.rideId)|\(today)" }
+    private var show: Bool {
+        guard let n = note else { return false }
+        return n.feel == nil || answeredHereToday
+    }
+
+    var body: some View {
+        Group {
+            if show, let n = note { card(n) }
+        }
+        .task(id: ride.rideId) { note = try? await APIClient().rideNote(ride.rideId) }
+    }
+
+    private func card(_ n: TrainNote) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                CoachDisc(size: 30)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("How was your ride?").font(Theme.heading(26)).foregroundStyle(Theme.ink)
+                    MonoLabel(day + " · the one thing your data can't tell").font(Theme.mono(10))
+                }
+            }
+            HStack(spacing: 8) {
+                ForEach(["easy", "good", "hard", "wrecked"], id: \.self) { f in
+                    let on = n.feel?.feel == f
+                    Button { Task { await set(f, hurts: n.feel?.hurts ?? false) } } label: {
+                        Text(f.capitalized).font(Theme.text(14, on ? .semibold : .medium))
+                            .foregroundStyle(Theme.ink).frame(maxWidth: .infinity, minHeight: 46)
+                            .background(on ? Color(hex: 0xE3E8F7) : Theme.surface,
+                                        in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(on ? Theme.cobalt : Theme.line, lineWidth: on ? 1.5 : 1))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(saving)
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+            if n.feel == nil || n.feel?.hurts == true {
+                Button { Task { await set(n.feel?.feel ?? "good", hurts: !(n.feel?.hurts ?? false)) } } label: {
+                    Label(n.feel?.hurts == true ? "Something hurts (tap to clear)" : "Something hurts",
+                          systemImage: n.feel?.hurts == true ? "checkmark.circle.fill" : "bandage")
+                        .font(Theme.text(13, .medium)).foregroundStyle(FitnessColors.worse).frame(minHeight: 36)
+                }
+                .buttonStyle(.plain)
+            }
+            if n.feel == nil {
+                Text("Your answer shapes the next few days, and the watts of your hard sessions.")
+                    .font(Theme.text(12)).foregroundStyle(Theme.label)
+            } else {
+                Label(n.feelNote ?? "Thanks: the next days take it into account.", systemImage: "checkmark")
+                    .font(Theme.text(14)).foregroundStyle(Theme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .surfaceCard(radius: 22)
+        .transition(.opacity)
+    }
+
+    private var day: String {
+        let d = Date(timeIntervalSince1970: ride.summary.start)
+        if Calendar.current.isDateInToday(d) { return "Today's ride" }
+        if Calendar.current.isDateInYesterday(d) { return "Yesterday's ride" }
+        return d.formatted(.dateTime.weekday(.wide)) + "'s ride"
+    }
+
+    private func set(_ f: String, hurts: Bool) async {
+        saving = true
+        defer { saving = false }
+        if let n = try? await APIClient().setFeel(ride.rideId, feel: f, hurts: hurts) {
+            withAnimation(.snappy) { note = n }
+            answered = "\(ride.rideId)|\(today)"
+            await model.refresh()
+        }
+    }
+}
+
+// MARK: - Coach
+
+/// How recovered you look today (HRV and resting heart rate against your usual range), in Coach under
+/// today's session: it's about today, not the trend (moved from You, 27 Nov 2026).
+struct ReadinessLine: View {
+    let readiness: RecoverySummary.Readiness
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Circle().fill(color).frame(width: 10, height: 10).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
+            VStack(alignment: .leading, spacing: 3) {
+                MonoLabel("Recovery today")
+                Text(readiness.text).font(Theme.text(14)).foregroundStyle(Theme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .surfaceCard(radius: 18)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var color: Color {
+        switch readiness.status {
+        case "good": Theme.cobalt
+        case "watch": Color(hex: 0xB07A1E)
+        case "strained": FitnessColors.worse
+        default: Theme.line
+        }
+    }
+}

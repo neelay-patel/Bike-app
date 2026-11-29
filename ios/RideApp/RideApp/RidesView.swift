@@ -36,9 +36,11 @@ struct RidesView: View {
 
     var body: some View {
         NavigationStack {
+          ScrollViewReader { scroller in
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     // No big title (20 Nov 2026): the content starts at the top; the tab bar says where you are.
+                    Color.clear.frame(height: 0).id("top")
                     StatusLine()
                     if !hero.isEmpty {
                         EffortHero(rides: hero, isNew: !fresh.isEmpty,
@@ -49,6 +51,11 @@ struct RidesView: View {
                     }
                     // Today's session or rest, in one line: the Coach tab has the rest (27 Nov 2026).
                     if let t = model.today, t.state != "no_plan" { NextLine(today: t) }
+                    // Is your fitness going the right way, then the one question about the newest ride (27 Nov 2026).
+                    if let f = model.recovery?.fitness, f.counted > 0 { FitnessCard(fitness: f) }
+                    if let latest = efforts.first, Date().timeIntervalSince1970 - latest.summary.start < 3 * 86400 {
+                        RideFeelCard(ride: latest)
+                    }
                     if efforts.isEmpty && model.problem == nil && !model.isLoading {
                         Text("No rides yet. Connect Apple Health or Garmin in You › Sources.")
                             .font(Theme.text(15)).foregroundStyle(Theme.inkMuted)
@@ -78,7 +85,13 @@ struct RidesView: View {
             }
             .onAppear { onScreen = true; markSeen() }
             .onDisappear { onScreen = false }
-            .onChange(of: efforts.first?.rideId) { _, _ in markSeen() }
+            .onChange(of: efforts.first?.rideId) { _, _ in
+                markSeen()
+                // A new ride leads the screen (28 Nov 2026): it arrived while Efforts was still scrolled down from
+                // the last visit, and the top was cut off.
+                withAnimation(.easeOut(duration: 0.3)) { scroller.scrollTo("top", anchor: .top) }
+            }
+          }
         }
     }
 

@@ -559,6 +559,8 @@ struct TrainNote: Decodable, Identifiable {
         let kind: String
         let reason: String?
         let byHand: Bool
+        /// Started as this session on the Watch.
+        let started: Bool?
     }
 
     struct Tip: Decodable, Identifiable, Hashable { let id: String; let title: String; let text: String }
@@ -986,6 +988,38 @@ struct RecoverySummary: Decodable {
     let vo2max: Trend
     let hrRecovery1Min: Trend
     let rideRecovery: RideRecovery
+    /// Is it going the right way? Weeks of 4-week averages per metric, better or worse (27 Nov 2026).
+    let fitness: Fitness?
+
+    struct Fitness: Decodable {
+        let rows: [Row]
+        let better: Int
+        let counted: Int
+        let since: String?
+        let text: String?
+
+        struct Row: Decodable, Identifiable {
+            var id: String { kind }
+            let kind: String
+            let name: String
+            let short: String
+            let sub: String
+            let weeks: [Double?]
+            let now: Double
+            let then: Double?
+            let thenMonth: String
+            let thenIndex: Int
+            let best: Double
+            let bestIndex: Int
+            let unit: String
+            let decimals: Int
+            let higherIsBetter: Bool
+            let status: String      // better | worse | steady | unknown
+            let direction: String   // up | down | flat: the number's own direction
+            let word: String
+            let text: String
+        }
+    }
 
     struct Readiness: Decodable {
         let status: String      // good | watch | strained | unknown

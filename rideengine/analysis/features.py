@@ -30,7 +30,10 @@ VERSION = 13  # 2 HR recovery; 3 route shape; 4 indoor time; 5 power curve; 6 ma
 def extract(ride: Ride) -> dict:
     s = summary(ride)
     f = {"v": VERSION, "ride_id": str(int(ride.start)), "start": ride.start, "end": ride.end,
-         "indoor": ride.indoor, "km": s["km"] or 0.0, "moving_s": round((s["moving_h"] or 0) * 3600),
+         "indoor": ride.indoor, "km": s["km"] or 0.0,
+         # The workout followed (a Kova session started on the Watch). No version bump: rides before 28 Nov 2026
+         # never carried one, so older features are right without it.
+         "workout": ride.workout or None, "moving_s": round((s["moving_h"] or 0) * 3600),
          "ascent_m": s["ascent_m"], "kmh": s["avg_kmh"], "avg_hr": s["avg_hr"],
          # Only measured power reaches a Ride (simulated power never does).
          "power": s["avg_power"] if ride.provenance.get("channel:power") else None,

@@ -137,3 +137,68 @@ def test_metrics_upload_recovery_and_disconnect(env):
     assert be.db.execute("SELECT COUNT(*) FROM metrics").fetchone()[0] == 0
     assert not (tmp / "raw" / str(uid) / "apple_health" / "metrics").exists()
     assert client.get("/v1/recovery").json()["hrv_sdnn"]["latest"] is None
+
+
+# --- is it going the right way ---------------------------------------------------------------------
+def _days(kind, start, values):
+    """One reading a day from `start`, as metrics."""
+    out = []
+    for i, v in enumerate(values):
+        t = datetime(start.year, start.month, start.day, 7, tzinfo=UTC) + timedelta(days=i)
+        out.append({"kind": kind, "t": t.timestamp(), "value": v, "source": "apple_health"})
+    return out
+
+
+def test_progress_follows_the_number_but_says_better():
+    today = date(2026, 11, 27)
+    start = today - timedelta(days=170)
+    # Resting heart rate falls from 58 to 54 over the months: the arrow points down, and it's better.
+    rhr = [58 - 4 * i / 170 for i in range(171)]
+    f = wellness.fitness(_days("resting_hr", start, rhr), [], today, UTC)
+    row = f["rows"][0]
+    assert row["kind"] == "resting_hr" and len(row["weeks"]) == wellness.WEEKS
+    assert row["direction"] == "down" and row["status"] == "better" and row["word"] == "Better"
+    assert row["text"].startswith("down ") and "since August" in row["text"]
+    assert f["better"] == 1 and f["counted"] == 1 and f["text"] == "1 of 1 getting better since August"
+
+
+def test_progress_steady_and_worse():
+    today = date(2026, 11, 27)
+    start = today - timedelta(days=170)
+    flat = [45 + (i % 2) * 0.2 for i in range(171)]  # wobble only
+    falling = [60 - 20 * i / 170 for i in range(171)]
+    f = wellness.fitness(_days("hrv_sdnn", start, flat) + _days("vo2max", start, falling), [], today, UTC)
+    rows = {r["kind"]: r for r in f["rows"]}
+    assert rows["hrv_sdnn"]["status"] == "steady" and rows["hrv_sdnn"]["direction"] == "flat"
+    assert rows["vo2max"]["status"] == "worse" and rows["vo2max"]["direction"] == "down"
+    assert f["text"] == "0 of 2 getting better since August, 1 steady"
+
+
+def test_heart_rate_recovery_from_rides_without_a_watch_reading():
+    today = date(2026, 11, 27)
+    rides = [{"ride_id": str(i), "start": datetime(2026, 6, 10, 12, tzinfo=UTC).timestamp() + i * 3 * 86400,
+              "hr_drop_60s": 15 + i * 0.1} for i in range(55)]
+    f = wellness.fitness([], rides, today, UTC)
+    assert [r["name"] for r in f["rows"]] == ["Heart rate recovery"]
+    assert f["rows"][0]["sub"] == "1-minute drop after rides"
+
+
+def test_nothing_recent_leaves_the_row_out():
+    today = date(2026, 11, 27)
+    old = _days("hrv_sdnn", today - timedelta(days=200), [50] * 100)  # stopped wearing the watch in August
+    f = wellness.fitness(old, [], today, UTC)
+    assert f["rows"] == [] and f["text"] is None
+
+
+def test_vo2_max_shows_the_latest_and_highest_readings_as_apple_health_does():
+    # 28 Nov 2026: Kova said 42.9 and a best of 44.8 (4-week averages) where Apple Health said 43.3 and 46.0.
+    today = date(2026, 11, 28)
+    metrics = []
+    for i in range(120):
+        d = today - timedelta(days=i)
+        t = datetime(d.year, d.month, d.day, 12).timestamp()
+        v = 46.0 if i == 70 else 43.0 + (0.3 if i == 0 else 0.0)
+        metrics.append({"kind": "vo2max", "t": t, "value": v})
+        metrics.append({"kind": "vo2max", "t": t - 3600, "value": v - 1.0})   # an earlier, lower one that day
+    (row,) = [r for r in wellness.fitness(metrics, [], today)["rows"] if r["kind"] == "vo2max"]
+    assert row["now"] == 43.3 and row["best"] == 46.0 and row["sub"] == "Latest reading"

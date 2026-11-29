@@ -1,6 +1,7 @@
 import CoreLocation
 import Foundation
 import HealthKit
+import WorkoutKit
 
 /// Reads cycling workouts from Apple Health and turns each into a `RecordingPayload`.
 ///
@@ -119,7 +120,17 @@ final class HealthKitReader {
             start: workout.startDate.timeIntervalSince1970, end: workout.endDate.timeIntervalSince1970,
             indoor: (workout.metadata?[HKMetadataKeyIndoorWorkout] as? NSNumber)?.boolValue ?? false,
             origin: "healthkit:\(workout.uuid.uuidString)",
-            totals: Self.totals(for: workout), samples: samples, after: after.isEmpty ? nil : after)
+            totals: Self.totals(for: workout), samples: samples, after: after.isEmpty ? nil : after,
+            workout: await Self.followed(workout))
+    }
+
+    /// The custom workout the ride was started from (Kova's sessions on the Watch carry their session's id as the
+    /// plan id, WatchWorkout.planID), or nil for a plain Cycling workout.
+    static func followed(_ workout: HKWorkout) async -> FollowedWorkout? {
+        guard let plan = try? await workout.workoutPlan else { return nil }
+        var name: String?
+        if case .custom(let c) = plan.workout { name = c.displayName }
+        return FollowedWorkout(name: name, planId: plan.id.uuidString.lowercased())
     }
 
     static func totals(for workout: HKWorkout) -> [String: Double] {

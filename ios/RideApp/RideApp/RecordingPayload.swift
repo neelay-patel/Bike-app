@@ -17,6 +17,14 @@ struct RecordingPayload: Codable {
     var samples: [SamplePayload]
     /// Heart rate in the minutes after the workout ended, for recovery.
     var after: [SamplePayload]?
+    /// The workout the rider followed (a Kova session started on the Watch), so the ride counts as that session.
+    var workout: FollowedWorkout?
+}
+
+struct FollowedWorkout: Codable {
+    var name: String?
+    var planId: String?
+    enum CodingKeys: String, CodingKey { case name, planId = "plan_id" }
 }
 
 /// A batch of recovery and fitness readings (rideengine.metrics/1).

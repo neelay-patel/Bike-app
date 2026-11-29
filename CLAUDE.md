@@ -29,7 +29,7 @@ rider's words, progress read from normal riding, an AI coach that explains while
   `SOURCE_POLICY`; change rules here, not in merge code), `merge.py`, `clean.py` (car stretches, false starts),
   `places.py` (GeoNames, offline), `store.py`.
 - `rideengine/analysis/`: `basics`, `climbs`, `fitness`, `records` (tallies, streaks, bests, ride notes), `features`
-  (per-ride extract, versioned), `repeats` (routes, home loop, climbs as segments), `wellness` (`docs/recovery.md`),
+  (per-ride extract, versioned), `repeats` (routes, home loop, climbs as segments), `wellness` (`docs/recovery.md`; `fitness()`: is each number going the right way, weeks of 4-week averages),
   `effort` (sessions and phases), `headline` (the four numbers), `goals`, `plan` (training plan, .ics, .zwo),
   `train` (what kind of training a ride was, which session it counts as), `today` (today's session or rest),
   `feedback` (one thing to try after each ride), `zone2` (range, time in zone 2, drift check), `collection` (badges, ratings, binder),
@@ -43,7 +43,7 @@ rider's words, progress read from normal riding, an AI coach that explains while
   ride also has a small `brief` the ride list reads (bump `service.BRIEF_VERSION` if `describe()` changes).
 - `ios/RideApp/`: the iPhone app (SwiftUI, iOS 17+, `com.neelaypatel.rideapp`). Tabs (27 Nov 2026): Efforts,
   Coach (plan and the coach you can ask, `TrainView.swift`), You (collection; Sources behind the gear), Routes.
-  Ride page profiles: `RideProfileView.swift` (GET /v1/rides/{id}/profile). Tab marks: `TabIcons.swift`. `Kova.swift` (mark, opening screen, About), `Theme.swift` (copies `design/tokens.json`; a test checks),
+  Ride page profiles: `RideProfileView.swift` (GET /v1/rides/{id}/profile). Tab marks: `TabIcons.swift`. Fitness weeks of dots (You), the fitness card and "How was your ride?" (Efforts), recovery today (Coach): `FitnessView.swift`. `Kova.swift` (mark, opening screen, About), `Theme.swift` (copies `design/tokens.json`; a test checks),
   `Motion.swift`. Setup: `ios/README.md`. App icon: `swift scripts/make_icon.swift <AppIcon.png> --no-ribbon`.
 - `design/tokens.json` + `docs/design.md`: the look (direction D). `tests/`: synthetic tests always run; tests on
   Neelay's own files skip when `data/` is absent.

@@ -127,7 +127,9 @@ Neelay's call: use the term **zone 2**, the one zone name every rider knows; pla
 
 ### After every ride (automatic, said in a line)
 1. Read what the ride did: its kind and sets **(built)**, then which jobs it did and how much (new: jobs, not one
-   session).
+   session). A ride **started as a session on the Watch** counts as that session, whatever it held (28 Nov 2026:
+   the group ride read as sweet spot). The Watch workout carries the session's id as its plan id
+   (`train.plan_id`, `WatchWorkout.planID`), else its title; a ride moved by hand still wins.
 2. Work out the jobs left this week.
 3. Place them on the days left, hardest job first, within the limits. If they don't all fit, drop the least
    important for the goal, and say so ("No room for the long ride this week; it comes first next week").

@@ -27,6 +27,9 @@ NO_BIKES = {"motorway", "motorway_link", "steps", "bus_guideway", "raceway", "co
 NO_ACCESS = {"no", "private", "customers", "delivery", "agricultural", "forestry", "military", "discouraged"}
 BIKE_OK = {"yes", "designated", "permissive", "official"}
 SNAP_M = 250          # a point further than this from any road can't be routed from
+STUBS = {"parking_aisle", "driveway", "drive-through"}   # left out of a loaded map: a fifth of a city's points
+SEG_BITS = 16         # seg_grid packs (edge, segment) as edge << SEG_BITS | segment
+SEG_MAX = (1 << SEG_BITS) - 1
 
 
 @dataclass
@@ -94,37 +97,39 @@ class Graph:
     def __init__(self, ways: list[dict], prefs: Prefs | None = None):
         self.prefs = prefs or Prefs()
         self.ways = ways
-        # Junctions: points shared by two or more ways (or used twice), and every way's ends.
-        count: dict[tuple[int, int], int] = {}
-        keyed = []
-        for w in ways:
-            ks = [(round(la * 1e7), round(lo * 1e7)) for la, lo in w["geom"]]
-            keyed.append(ks)
-            for k in ks:
+        # Junctions: points shared by two or more usable ways (or used twice), and every way's ends.
+        # Kept lean (a 60 km loop from the city loads half a million edges on a 1 GB server): way points are
+        # keyed again in the second pass rather than held, and the grid packs (edge, segment) into one int.
+        usable = [(wi, f) for wi, w in enumerate(ways)
+                  if (f := _cost_factor(w["tags"], self.prefs)) is not None and len(w["geom"]) >= 2]
+        count: dict[int, int] = {}
+        for wi, _ in usable:
+            for la, lo in ways[wi]["geom"]:
+                k = _key(la, lo)
                 count[k] = count.get(k, 0) + 1
-        self.node_of: dict[tuple[int, int], int] = {}
+        self.node_of: dict[int, int] = {}
         self.coord: list[tuple[float, float]] = []
         self.adj: list[list[tuple[int, int, bool]]] = []    # node -> [(other node, edge, forward)]
         self.edges: list[tuple] = []                        # (u, v, metres, cost, geom, way index, oneway)
-        self.seg_grid: dict[tuple[int, int], list[tuple[int, int]]] = {}   # cell -> [(edge, segment)]
+        self.seg_grid: dict[tuple[int, int], list[int]] = {}   # cell -> [edge << SEG_BITS | segment]
 
         def node(k):
             n = self.node_of.get(k)
             if n is None:
                 n = self.node_of[k] = len(self.coord)
-                self.coord.append((k[0] / 1e7, k[1] / 1e7))
+                self.coord.append(((k >> 32) / 1e7 - 90, (k & 0xFFFFFFFF) / 1e7 - 180))
                 self.adj.append([])
             return n
 
-        for wi, (w, ks) in enumerate(zip(ways, keyed)):
-            f = _cost_factor(w["tags"], self.prefs)
-            if f is None or len(ks) < 2:
-                continue
+        for wi, f in usable:
+            w = ways[wi]
+            pts = w["geom"]
+            ks = [_key(la, lo) for la, lo in pts]
             ow = _oneway(w["tags"])
             start = 0
             for i in range(1, len(ks)):
                 if i == len(ks) - 1 or count[ks[i]] > 1:
-                    geom = [w["geom"][j] for j in range(start, i + 1)]
+                    geom = pts[start:i + 1]
                     m = sum(haversine(*geom[j], *geom[j + 1]) for j in range(len(geom) - 1))
                     if m > 0:
                         u, v = node(ks[start]), node(ks[i])
@@ -134,10 +139,11 @@ class Graph:
                             self.adj[u].append((v, e, True))
                         if ow <= 0:
                             self.adj[v].append((u, e, False))
-                        for j in range(len(geom) - 1):
+                        for j in range(min(len(geom) - 1, SEG_MAX)):
                             for c in {_cell(*geom[j]), _cell(*geom[j + 1])}:
-                                self.seg_grid.setdefault(c, []).append((e, j))
+                                self.seg_grid.setdefault(c, []).append(e << SEG_BITS | j)
                     start = i
+        del count
         self.min_factor = min([e[3] / e[2] for e in self.edges] or [1.0])
 
     # --- loading -------------------------------------------------------------------------------
@@ -148,7 +154,7 @@ class Graph:
         j0, j1 = math.floor(w / osm.TILE_LON), math.floor(e / osm.TILE_LON)
         keys = [osm.tile_key((i, j)) for i in range(i0, i1 + 1) for j in range(j0, j1 + 1)]
         db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
-        ways, seen = [], set()
+        ways, seen, shared = [], set(), {}
         try:
             for k in range(0, len(keys), 500):
                 chunk = keys[k:k + 500]
@@ -159,13 +165,21 @@ class Graph:
                     if wid in seen:
                         continue
                     seen.add(wid)
+                    t = json.loads(tags)
+                    if _cost_factor(t, Prefs()) is None or t.get("service") in STUBS:
+                        continue            # sidewalks, motorways, private, car parks: never wanted, never loaded
+                    t = shared.setdefault(tuple(sorted(t.items())), t)
                     g = array("i")
                     g.frombytes(geom)
-                    ways.append({"id": wid, "tags": json.loads(tags),
+                    ways.append({"id": wid, "tags": t,
                                  "geom": [(g[i] / 1e7, g[i + 1] / 1e7) for i in range(0, len(g), 2)]})
         finally:
             db.close()
-        return Graph(ways, prefs)
+        del seen, shared
+        graph = Graph(ways, prefs)
+        for w in ways:
+            del w["geom"]           # the edges keep the points they use
+        return graph
 
     # --- snapping ------------------------------------------------------------------------------
     def snap(self, lat: float, lon: float, within: float = SNAP_M):
@@ -175,7 +189,8 @@ class Graph:
         reach = max(1, int(within / 200) + 1)
         for di in range(-reach, reach + 1):
             for dj in range(-reach, reach + 1):
-                for e, j in self.seg_grid.get((ci + di, cj + dj), ()):
+                for packed in self.seg_grid.get((ci + di, cj + dj), ()):
+                    e, j = packed >> SEG_BITS, packed & SEG_MAX
                     geom = self.edges[e][4]
                     d, t = _project(lat, lon, geom[j], geom[j + 1])
                     if d <= within and (best is None or d < best[3]):
@@ -304,6 +319,11 @@ class Graph:
             m += leg.m
             cost += leg.cost
         return Path(pts, ways, m, cost)
+
+
+def _key(lat: float, lon: float) -> int:
+    """A point to 1e-7 degrees as one int (smaller than a tuple: there are millions)."""
+    return round((lat + 90) * 1e7) << 32 | round((lon + 180) * 1e7)
 
 
 def _cell(lat: float, lon: float) -> tuple[int, int]:

@@ -108,6 +108,127 @@ def readiness(hrv: dict, rhr: dict) -> dict:
     return {"status": "good", "text": "HRV and resting heart rate are in your usual range: recovery looks normal."}
 
 
+# --- is it going the right way? (You's fitness card, Efforts' fitness card) -----------------------
+WEEKS = 23               # columns: one per week, each the 4 weeks to that day
+WINDOW_DAYS = 28
+THEN_WEEKS = 13          # "then" is 13 weeks (about 90 days) back
+STEADY = 0.10            # a change under a tenth of the range is steady
+LITTLE = 0.20            # under a fifth is "a little"
+ROWS = [  # kind, name, short name, decimals
+    ("hrv_sdnn", "HRV", "HRV", 0),
+    ("resting_hr", "Resting heart rate", "Resting", 1),
+    ("vo2max", "VO2 max", "VO2 max", 1),
+    ("hr_recovery_1min", "Cardio Recovery", "Recovery", 1),
+]
+
+
+PEAK = {"vo2max"}         # already a smoothed estimate: shown as Apple Health shows it (28 Nov 2026)
+
+
+def weekly(points: list[tuple[date, float]], today: date, weeks: int = WEEKS, peak: bool = False) -> list[float | None]:
+    """One value per week for the last `weeks` weeks, oldest first, ending today: the 4-week average. With
+    `peak` (VO2 max), each week's highest reading instead, and this week the latest reading, so "now" and the
+    best are the current and highest readings Apple Health shows; a week without one keeps the last reading
+    of the 4 weeks before."""
+    out = []
+    for i in range(weeks - 1, -1, -1):
+        end = today - timedelta(days=7 * i)
+        v = [x for d, x in points if end - timedelta(days=WINDOW_DAYS) < d <= end]
+        if not peak:
+            out.append(round(sum(v) / len(v), 1) if v else None)
+            continue
+        week = [x for d, x in points if end - timedelta(days=7) < d <= end]
+        if i == 0 or not week:
+            out.append(round(v[-1], 1) if v else None)       # the latest reading (points are oldest first)
+        else:
+            out.append(round(max(week), 1))
+    return out
+
+
+def _num(v: float, decimals: int) -> str:
+    return f"{v:.{decimals}f}" if decimals else str(int(round(v)))
+
+
+def progress(points: list[tuple[date, float]], today: date, higher_is_better: bool, decimals: int,
+             unit: str, peak: bool = False) -> dict | None:
+    """Is this number going the right way? Now (the last 4 weeks) against then (13 weeks ago), sized
+    against the rider's own range over the weeks shown. Arrows follow the number (direction); colour and
+    words follow better or worse (status). None when there's nothing recent."""
+    w = weekly(points, today, peak=peak)
+    now = w[-1]
+    known = [v for v in w if v is not None]
+    if now is None or len(known) < 4:
+        return None
+    then = w[-1 - THEN_WEEKS]
+    then_day = today - timedelta(days=7 * THEN_WEEKS)
+    best = max(known) if higher_is_better else min(known)
+    best_i = max(i for i, v in enumerate(w) if v == best)
+    span = (max(known) - min(known)) or 1.0
+    out = {"weeks": w, "now": now, "then": then, "then_month": then_day.strftime("%B"), "best": best,
+           "best_index": best_i, "then_index": len(w) - 1 - THEN_WEEKS, "unit": unit, "decimals": decimals,
+           "higher_is_better": higher_is_better}
+    if then is None:
+        out.update(status="unknown", direction="flat", word="New", text="Learning your trend")
+        return out
+    change = now - then
+    size = abs(change) / span
+    up = change > 0
+    if size < STEADY:
+        status, direction = "steady", "flat"
+    else:
+        status = "better" if up == higher_is_better else "worse"
+        direction = "up" if up else "down"
+    since = out["then_month"]
+    amount = f"{_num(abs(change), 0 if abs(change) >= 2 else 1)}{' ' + unit if unit not in ('ml/kg/min',) else ''}"
+    if status == "steady":
+        word, text = "Steady", f"the same as {since}"
+    else:
+        word = ("A little better" if size < LITTLE else "Better") if status == "better" else "Worse"
+        text = f"{'up' if up else 'down'} {amount} since {since}"
+    best_month = (today - timedelta(days=7 * (len(w) - 1 - best_i))).strftime("%B")
+    if best_i < len(w) - 4 and abs(best - now) / span > 0.25:
+        text += f", off {best_month}'s best of {_num(best, decimals)}"
+    elif status != "worse" and abs(best - now) / span <= 0.1:
+        text += ", near your best"
+    out.update(status=status, direction=direction, word=word, text=text, change=round(change, 1))
+    return out
+
+
+def fitness(metrics: list[dict], rides: list[dict], today: date, tz: tzinfo | None = None) -> dict:
+    """The rows for "is it going the right way": HRV, resting heart rate, VO2 max and Cardio Recovery,
+    from whatever the rider's watch sends. Without Cardio Recovery, Kova's own 1-minute drop after rides
+    stands in. Rows with nothing recent are left out."""
+    rows = []
+    for kind, name, short, decimals in ROWS:
+        unit, _, _, better_up, _ = KINDS[kind]
+        if kind in PEAK:   # every reading, oldest first: the highest and the latest are single readings
+            pts = [(datetime.fromtimestamp(m["t"], tz).astimezone(tz).date(), m["value"])
+                   for m in sorted(metrics, key=lambda m: m["t"]) if m["kind"] == kind]
+        else:
+            pts = daily(metrics, kind, tz)
+        sub = {"hrv_sdnn": "4-week average", "resting_hr": "4-week average · lower is better",
+               "vo2max": "Latest reading", "hr_recovery_1min": "1-minute drop, 4-week average"}[kind]
+        p = progress(pts, today, better_up, decimals, unit, peak=kind in PEAK) if pts else None
+        if p is None and kind == "hr_recovery_1min":
+            pts = [(datetime.fromtimestamp(r["start"], tz).astimezone(tz).date(), float(r["hr_drop_60s"]))
+                   for r in rides if r.get("hr_drop_60s") is not None]
+            p = progress(sorted(pts), today, True, decimals, unit) if pts else None
+            name, sub = "Heart rate recovery", "1-minute drop after rides"
+        if p is None:
+            continue
+        rows.append({"kind": kind, "name": name, "short": short, "sub": sub, **p})
+    counted = [r for r in rows if r["status"] != "unknown"]
+    better = sum(r["status"] == "better" for r in counted)
+    steady = sum(r["status"] == "steady" for r in counted)
+    since = rows[0]["then_month"] if rows else None
+    text = None
+    if counted:
+        text = f"{better} of {len(counted)} getting better since {since}"
+        if steady:
+            text += f", {steady} steady"
+    return {"rows": rows, "better": better, "counted": len(counted), "since": since, "text": text}
+
+
 def summary(metrics: list[dict], rides: list[dict], today: date | None = None, tz: tzinfo | None = None,
             days: int = 180) -> dict:
     """Everything for the Recovery screen. rides: [{"ride_id", "start", "hr_drop_60s"}] for rides with
@@ -136,4 +257,5 @@ def summary(metrics: list[dict], rides: list[dict], today: date | None = None, t
         b = statistics.fmean(r["hr_drop_60s"] for r in drops[-6:-3])
         rr["trend"] = "faster" if a > b + 2 else "slower" if a < b - 2 else "steady"
     out["ride_recovery"] = rr
+    out["fitness"] = fitness(metrics, rides, today, tz)
     return out

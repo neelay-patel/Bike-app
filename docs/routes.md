@@ -98,6 +98,12 @@ Under it:
 
 ## Known limits and next
 
+- **Memory** (28 Nov 2026): a 60 km loop from the city loads about 270,000 roads, and the server has 1 GB. The
+  router leaves out what it never routes on (sidewalks, motorways, private roads, car parks, driveways), keys
+  junctions by one int and shares tag sets, which brings that loop from 1.6 GB to about 0.65 GB. Each request
+  also runs in a process of its own (`service._in_own_process`), so a bigger area fails with a message instead
+  of restarting the server (the 502 on 28 Nov). Loops from the city take about 30 s on the server's CPU.
+
 - **Outside Ontario** the check falls back to the public Overpass servers (slow at busy times; it retries and
   can be run again). Add other regions' extracts to the local map when needed. The same extract feeds the
   routing engine in step 3.
