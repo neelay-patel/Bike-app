@@ -51,6 +51,10 @@ struct RideApp: App {
                 ContentView()
                     .environmentObject(model)
                     .environmentObject(health)
+                #if DEBUG
+                // Dev only: `-burstDemo` at launch shows the three bursts over the app, to look at them.
+                if ProcessInfo.processInfo.arguments.contains("-burstDemo") { BurstDemo() }
+                #endif
                 if opening {
                     KovaOpening { opening = false }   // it fades itself out first, then goes
                         .zIndex(1)
@@ -78,6 +82,25 @@ final class AppModel: ObservableObject {
     @Published var today: TrainToday?
     /// Every effort's card (by year, holo for bests, gaps for missed weeks), the badges and the rider card's numbers.
     @Published var collection: CollectionSummary?
+    /// The rides of an effort: the ride itself and any folded into it.
+    private func parts(of rideId: String) -> Set<String> {
+        Set(rides.filter { $0.rideId == rideId || $0.effort == rideId }.map(\.rideId)).union([rideId])
+    }
+    /// The badges a ride earned (or any ride of its effort), from the collection (30 Nov 2026).
+    func badgesEarned(on rideId: String) -> [CollectionSummary.Badge] {
+        let p = parts(of: rideId)
+        return (collection?.badges ?? []).filter { $0.earned && $0.rideId.map(p.contains) == true }
+    }
+    /// The levels a ride took you past, leaving out round numbers that are badges (the badge has the moment).
+    func levelsPassed(on rideId: String) -> [CollectionSummary.Levels.Crossing] {
+        let p = parts(of: rideId)
+        return (collection?.levels?.crossings ?? []).filter { !$0.badge && p.contains($0.rideId) }
+    }
+    /// Climb PRs set on a ride (by a clear margin; near misses aren't celebrated).
+    func prsSet(on rideId: String) -> [CollectionSummary.ClimbPR] {
+        let p = parts(of: rideId)
+        return (collection?.prs ?? []).filter { $0.kind == "pr" && p.contains($0.rideId) }
+    }
     /// The rider's bike (from the avatar spec), remembered for the tab icon at launch.
     @Published var bike = BikeSpec.saved {
         didSet { if bike != oldValue { BikeSpec.saved = bike } }

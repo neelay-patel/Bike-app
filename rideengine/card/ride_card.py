@@ -157,12 +157,13 @@ def _place_label(x: float, y: float, text: str, taken: list) -> tuple[float, flo
 
 def ride_card(ride: Ride, number: int | None = None, name: str | None = None, headline: str | None = None,
               places: list | None = None, fonts: str = "google", hide_near=None, background: str = "#FFFFFF",
-              avatar: dict | None = None, holo: bool = False) -> str:
+              avatar: dict | None = None, holo: bool = False, badges: list[str] | None = None) -> str:
     """places: None finds towns automatically (rideengine.places: where you stopped, else the biggest);
     or a list of [label, lat, lon] to mark instead; [] for none. fonts: "google" or "local".
     hide_near: [(lat, lon)] to keep off the drawn route (home). background: behind the card.
     avatar: the rider's avatar spec, drawn big and quiet behind the map (rideengine/card/avatar.py).
-    holo: a personal-best ride: holographic header and a PB foil."""
+    holo: a personal-best ride: holographic header and a PB foil.
+    badges: the titles of the badges this ride earned, stamped in the map's corner."""
     ride = trim_near(ride, hide_near)
     t = _tokens()
     c, f = t["color"], t["font"]
@@ -250,6 +251,13 @@ def ride_card(ride: Ride, number: int | None = None, name: str | None = None, he
     # cards), as it does the fonts.
     mark = (f'<img src="{INDOOR_MARK}" alt="Indoor ride" style="position:absolute;right:14px;bottom:12px;height:52px">'
             if indoor and fonts == "local" else "")
+    # A badge this ride earned: a sand stamp in the map's lower left (the indoor mark has the right).
+    stamp = ""
+    if badges:
+        more = f" +{len(badges) - 1}" if len(badges) > 1 else ""
+        stamp = (f'<p style="position:absolute;left:14px;bottom:12px;margin:0;{label};color:{c["ink"]};'
+                 f'background:{c["sand"]};border-radius:999px;padding:5px 10px;white-space:nowrap">'
+                 f'BADGE · {html.escape(badges[0].upper())}{more}</p>')
     scrub = (f'<circle id="scrub" r="7" fill="#FFFFFF" stroke="{c["cobalt"]}" stroke-width="3" style="display:none"></circle>'
              if geo.get("ppk") else "")
     if not track:
@@ -258,6 +266,7 @@ def ride_card(ride: Ride, number: int | None = None, name: str | None = None, he
 <svg width="{W}" height="{MAP_H}" viewBox="0 0 {W} {MAP_H}" role="img" aria-label="The ride's effort, minute by minute" style="position:absolute;left:0;top:0">{effort}</svg>
 <p style="position:absolute;left:14px;top:12px;margin:0;{label};color:#E3E8F7">{when:%a %-d %b %Y}</p>
 {mark}
+{stamp}
 </div>"""
     else:
         route = f"""<div style="position:relative;background:{c['cobalt']};height:{MAP_H}px">
@@ -270,6 +279,7 @@ def ride_card(ride: Ride, number: int | None = None, name: str | None = None, he
 </svg>
 <p style="position:absolute;left:14px;top:12px;margin:0;{label};color:#E3E8F7">{when:%a %-d %b %Y}</p>
 {mark}
+{stamp}
 </div>"""
     dateline = ""
 

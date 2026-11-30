@@ -99,7 +99,7 @@ struct BadgeTile: View {
         VStack(alignment: .leading, spacing: 6) {
             ZStack {
                 Circle().fill(badge.earned ? Theme.cobalt : Theme.surfaceSelected)
-                Image(systemName: icon).font(.system(size: 16, weight: .semibold))
+                Image(systemName: Self.icon(badge.group)).font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(badge.earned ? Theme.sand : Theme.label)
             }
             .frame(width: 36, height: 36)
@@ -121,8 +121,8 @@ struct BadgeTile: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var icon: String {
-        switch badge.group {
+    static func icon(_ group: String) -> String {
+        switch group {
         case "Distance": "road.lanes"
         case "Climbing": "mountain.2.fill"
         case "Tally": "sum"
@@ -607,4 +607,37 @@ private struct SVGView: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
     final class Coordinator { var shown = ""; var loaded = false }
+}
+
+/// The badges a ride earned, on its page under the card (30 Nov 2026): the moment, not just a tile in You.
+struct BadgesEarned: View {
+    let badges: [CollectionSummary.Badge]
+    /// Levels the ride took you past: a quiet line each, no tile (30 Nov 2026).
+    var levels: [CollectionSummary.Levels.Crossing] = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            MonoLabel(badges.isEmpty ? "On this ride"
+                      : badges.count == 1 ? "Badge earned on this ride" : "\(badges.count) badges earned on this ride")
+            ForEach(badges) { b in
+                HStack(spacing: 12) {
+                    Image(systemName: BadgeTile.icon(b.group)).font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Theme.sand).frame(width: 36, height: 36).background(Theme.cobalt, in: Circle())
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(b.title).font(Theme.text(16, .semibold)).foregroundStyle(Theme.ink)
+                        Text(b.description).font(Theme.text(13)).foregroundStyle(Theme.inkSoft)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+            ForEach(levels, id: \.self) { c in
+                Text("Took you past \(LevelText.threshold(c.tally, c.threshold)): level \(c.level).")
+                    .font(Theme.text(14)).foregroundStyle(Theme.inkSoft)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(Theme.sand, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
 }

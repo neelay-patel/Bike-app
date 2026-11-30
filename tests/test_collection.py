@@ -101,6 +101,15 @@ def test_ride_card_with_avatar_and_holo():
     assert "prefers-reduced-motion" in fancy
 
 
+def test_a_badge_earned_on_the_ride_is_stamped_on_its_card():
+    ride = out_and_back(0, 25)
+    assert "BADGE ·" not in ride_card(ride, places=[])
+    one = ride_card(ride, places=[], badges=["Century"])
+    two = ride_card(ride, places=[], badges=["Century", "Thousand-metre day"])
+    assert "BADGE · CENTURY</p>" in one
+    assert "BADGE · CENTURY +1</p>" in two
+
+
 def test_silhouette_until_an_avatar_is_made():
     r = collection.ratings(entries(weekly(10, km=50)), date(2026, 5, 20))
     html = rider_card(r, None, name="Rider")

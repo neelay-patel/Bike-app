@@ -921,6 +921,48 @@ struct CollectionSummary: Decodable {
     let rider: Rider
     let badges: [Badge]
     let binder: [BinderPage]
+    /// Levels on the tallies and PRs on repeated climbs (30 Nov 2026; rideengine/analysis/moments.py).
+    let levels: Levels?
+    let prs: [ClimbPR]?
+
+    struct Levels: Decodable {
+        let tallies: [Tally]
+        let crossings: [Crossing]
+
+        struct Tally: Decodable, Identifiable {
+            let id: String
+            let label: String
+            let unit: String
+            let step: Double
+            let value: Double
+            let level: Int
+            let next: Double
+            let toNext: Double
+            let progress: Double
+        }
+
+        /// A level a ride took you past. `badge`: that round number is a badge, so the badge has the moment.
+        struct Crossing: Decodable, Hashable {
+            let rideId: String
+            let tally: String
+            let level: Int
+            let threshold: Double
+            let badge: Bool
+        }
+    }
+
+    /// Faster than ever up a climb you repeat: "pr" by a clear margin (2% or 5 s), else "close".
+    struct ClimbPR: Decodable, Hashable {
+        let kind: String
+        let rideId: String
+        let name: String?
+        let seconds: Int
+        let bestBefore: Int
+        let bestBeforeStart: Double
+        let fasterS: Int
+        let neededS: Int
+        let nth: Int?
+    }
 
     struct Rider: Decodable {
         /// Nil until the rider makes one (the card shows a silhouette).

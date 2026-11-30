@@ -1979,8 +1979,7 @@ class Backend:
         vfeats = [f for f in feats if f["ride_id"] in visible]
         es = records.entries_from_features(vfeats, tz)
         today = datetime.now(tz).astimezone(tz).date()
-        local = col.local_times(vfeats, tz, self.home_point(user_id, vfeats))
-        badges = col.badges(es, found, tz, local)
+        badges = self._badges(user_id, vfeats, found, es)
         names = {l["ride_id"]: r["name"] for r in found["routes"] for l in r["laps"]}
         shapes = {f["ride_id"]: f.get("shape") or [] for f in vfeats}
         # Indoor mini cards: the session's shape over time and the ride game's world (features.trace).
@@ -1988,9 +1987,21 @@ class Backend:
                                  "world": f.get("world")}
                   for f in vfeats if f["indoor"]}
         me = self.me(user_id)
+        # Levels on the tallies and PRs on repeated climbs: the moments between badges (30 Nov 2026).
+        from rideengine.analysis import moments
         return {"rider": {**col.ratings(es, today), "name": me["name"], "avatar": me["avatar"],
                           "badges_earned": sum(b["earned"] for b in badges), "badges_total": len(badges)},
-                "badges": badges, "binder": col.binder(es, notes, names, shapes, today, inside)}
+                "badges": badges, "binder": col.binder(es, notes, names, shapes, today, inside),
+                "levels": moments.levels(es),
+                "prs": moments.climb_prs(found, {f["ride_id"] for f in vfeats if f["indoor"]})}
+
+    def _badges(self, user_id: int, vfeats: list[dict], found: dict, es: Optional[list] = None) -> list[dict]:
+        """Every badge, earned or not (collection.badges), from the visible rides' features."""
+        from rideengine.analysis import collection as col
+        from rideengine.analysis import records
+        tz = self.insights.tz(user_id)
+        es = es if es is not None else records.entries_from_features(vfeats, tz)
+        return col.badges(es, found, tz, col.local_times(vfeats, tz, self.home_point(user_id, vfeats)))
 
     def rider_card_html(self, user_id: int, fonts: str = "google", background: str = "#FFFFFF") -> str:
         from rideengine.card.rider_card import rider_card
@@ -2137,9 +2148,13 @@ class Backend:
             headline = records.headline(self.notes(user_id, ride_id))
         home = self.home_point(user_id, [f for f in feats if f["ride_id"] in visible]) if privacy else None
         from rideengine.analysis.collection import is_holo
+        # The badges this ride earned, stamped on its card (30 Nov 2026: earning one was silent).
+        vfeats = [f for f in feats if f["ride_id"] in visible]
+        earned = [b["title"] for b in self._badges(user_id, vfeats, found) if b["ride_id"] == ride_id]
         return ride_card(ride, number=number, name=name, headline=headline, places=places, fonts=fonts,
                          hide_near=[home] if home else None, background=background,
-                         avatar=self.me(user_id)["avatar"], holo=is_holo(self.notes(user_id, ride_id)))
+                         avatar=self.me(user_id)["avatar"], holo=is_holo(self.notes(user_id, ride_id)),
+                         badges=earned)
 
     def ride_profile(self, user_id: int, ride_id: str) -> Optional[dict]:
         """The ride page's profiles (rideengine/analysis/profile.py): every channel in 30-second steps, the
@@ -2158,7 +2173,7 @@ class Backend:
         s = summary(ride)
         t = p["t"]
         out = {**p, "indoor": bool(ride.indoor), "climbs": [], "phases": [], "reps": [], "zone2": None,
-               "moments": [], "avg": {"s": s.get("avg_kmh"), "h": s.get("avg_hr"), "p": s.get("avg_power")},
+               "moments": [], "prs": [], "avg": {"s": s.get("avg_kmh"), "h": s.get("avg_hr"), "p": s.get("avg_power")},
                "totals": {"km": s.get("km"), "ascent_m": s.get("ascent_m")}}
         has = lambda k: any(v is not None for v in p[k])
         out["focus"] = "p" if ride.indoor and has("p") else "e" if has("e") else "p" if has("p") else "h"
@@ -2172,6 +2187,20 @@ class Backend:
                                       "km": round(c["length_m"] / 1000, 1), "grade": c["grade"],
                                       "minutes": round(c["seconds"] / 60), "hr": c.get("avg_hr"),
                                       "watts": c.get("avg_power"), "at_km": c["km_into_ride"]})
+        # PRs (and near misses) on the climbs you repeat, where they were on this ride (30 Nov 2026).
+        try:
+            from rideengine.analysis import features as feat_mod
+            from rideengine.analysis import moments
+            with self.lock:
+                feats = self.insights._features(user_id)
+                visible = feat_mod.visible_ids(feats)
+                found = self.insights._found(user_id, visible)
+            indoor = {f["ride_id"] for f in feats if f["indoor"]}
+            out["prs"] = [{**x, "a": at((x["at"] or ride.start) - ride.start),
+                           "b": at((x["at"] or ride.start) - ride.start + x["seconds"])}
+                          for x in moments.climb_prs(found, indoor) if x["ride_id"] == ride_id]
+        except Exception:
+            out["prs"] = []
         try:
             ph = phases(ride)
             out["phases"] = [{"kind": x["kind"], "a": at(x["start_s"]), "b": at(x["end_s"])} for x in ph["phases"]]

@@ -56,9 +56,16 @@ struct Sheen: View {
 struct NewRideMoment: View {
     let rides: [RideSummary]
     let you: YouSummary
+    /// Badges the new rides earned: a line of their own under the tallies.
+    var badges: [CollectionSummary.Badge] = []
+    /// Climb PRs set and levels passed (30 Nov 2026). One celebration: the burst is the biggest win's.
+    var prs: [CollectionSummary.ClimbPR] = []
+    var levels: [CollectionSummary.Levels.Crossing] = []
     let done: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var counted = false
+    @State private var levelsShown = false
+    @State private var burst: DotBurst.Size?
 
     private var addedKm: Double { rides.reduce(0) { $0 + $1.summary.km } }
     private var addedHours: Double { rides.reduce(0) { $0 + $1.summary.movingH } }
@@ -86,10 +93,12 @@ struct NewRideMoment: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     if kmLead {
                         CountingText(value: counted ? you.all.km : max(0, you.all.km - addedKm)).font(Theme.hero(56))
+                            .anchorPreference(key: BurstOriginKey.self, value: .center) { [.level: $0] }
                         Text("km").font(Theme.text(16)).foregroundStyle(Theme.cobaltSoft)
                     } else {
                         CountingText(value: counted ? you.all.hours : max(0, you.all.hours - addedHours), decimals: 1)
                             .font(Theme.hero(56))
+                            .anchorPreference(key: BurstOriginKey.self, value: .center) { [.level: $0] }
                         Text("h").font(Theme.text(16)).foregroundStyle(Theme.cobaltSoft)
                     }
                     Spacer(minLength: 4)
@@ -99,6 +108,14 @@ struct NewRideMoment: View {
                         .background(Theme.sand, in: Capsule())
                         .opacity(counted ? 1 : 0)
                         .scaleEffect(counted ? 1 : 0.6)
+                }
+                // Levels passed: each a chip, arriving as the count goes past the line.
+                if levelsShown && !levels.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(levels, id: \.self) { LevelChip(crossing: $0) }
+                    }
+                    .padding(.top, 6)
+                    .transition(.scale(scale: 0.5, anchor: .leading).combined(with: .opacity))
                 }
             }
             .foregroundStyle(.white)
@@ -122,19 +139,77 @@ struct NewRideMoment: View {
             .padding(.horizontal, 16).padding(.vertical, 14)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.panel)
+            ForEach(Array(badges.enumerated()), id: \.offset) { i, b in
+                HStack(spacing: 10) {
+                    Image(systemName: BadgeTile.icon(b.group)).font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.sand).frame(width: 28, height: 28).background(Theme.cobalt, in: Circle())
+                        .symbolEffect(.bounce, value: counted)
+                        .anchorPreference(key: BurstOriginKey.self, value: .center) { i == 0 ? [.badge: $0] : [:] }
+                    VStack(alignment: .leading, spacing: 1) {
+                        MonoLabel("Badge earned", color: Theme.label)
+                        Text(b.title).font(Theme.text(16, .semibold)).foregroundStyle(Theme.ink)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.sand)
+                .opacity(counted ? 1 : 0)
+            }
+            ForEach(Array(prs.enumerated()), id: \.offset) { i, pr in
+                HStack(spacing: 10) {
+                    Text("PR").font(Theme.mono(11)).tracking(1.2).foregroundStyle(Theme.ink)
+                        .padding(.horizontal, 8).padding(.vertical, 5)
+                        .background(Theme.stripes[3], in: Capsule())
+                        .anchorPreference(key: BurstOriginKey.self, value: .center) { i == 0 ? [.pr: $0] : [:] }
+                    VStack(alignment: .leading, spacing: 1) {
+                        MonoLabel("Climb PR", color: Theme.label)
+                        Text(pr.name ?? "A climb you repeat").font(Theme.text(16, .semibold)).foregroundStyle(Theme.ink)
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                    Spacer(minLength: 0)
+                    Text("\(pr.fasterS) s faster").font(Theme.text(12)).foregroundStyle(Theme.inkSoft)
+                }
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.sand)
+                .opacity(counted ? 1 : 0)
+            }
             Ribbon(height: 3)
         }
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .shadow(color: .black.opacity(0.22), radius: 20, y: 8)
+        // The burst sits over the card, unclipped, from the biggest win's line (30 Nov 2026).
+        .overlayPreferenceValue(BurstOriginKey.self) { anchors in
+            GeometryReader { proxy in
+                if let b = burst, let a = anchors[b] {
+                    DotBurst(b).position(proxy[a])
+                }
+            }
+        }
         .contentShape(Rectangle())
         .onTapGesture(perform: done)
         .gesture(DragGesture(minimumDistance: 12).onEnded { if $0.translation.height > 30 { done() } })
         .sensoryFeedback(.success, trigger: counted)
         .task {
-            guard !reduceMotion else { counted = true; return }
+            guard !reduceMotion else { counted = true; levelsShown = true; return }
             try? await Task.sleep(for: .milliseconds(550))
             withAnimation(.easeOut(duration: 1.8)) { counted = true }
-            try? await Task.sleep(for: .seconds(7))
+            var waited = 0.0
+            if !badges.isEmpty || !prs.isEmpty {
+                // A badge or a PR leads: its burst as its line lands; levels arrive quietly with the count.
+                try? await Task.sleep(for: .milliseconds(150)); waited = 0.15
+                burst = badges.isEmpty ? .pr : .badge
+                try? await Task.sleep(for: .seconds(1.65)); waited = 1.8
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.7)) { levelsShown = true }
+            } else if !levels.isEmpty {
+                // The total bursts as it counts past the line.
+                waited = levelMoment
+                try? await Task.sleep(for: .seconds(waited))
+                burst = .level
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.6)) { levelsShown = true }
+            }
+            try? await Task.sleep(for: .seconds(7 - waited))
             done()
         }
         .accessibilityElement(children: .combine)
@@ -152,10 +227,26 @@ struct NewRideMoment: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// When the count passes the first level on the number it counts (km, or hours with no distance):
+    /// the count eases out over 1.8 s, so a line near the end of what's added comes late.
+    private var levelMoment: Double {
+        let tally = kmLead ? "km" : "hours"
+        let total = kmLead ? you.all.km : you.all.hours
+        let added = kmLead ? addedKm : addedHours
+        guard let c = levels.first(where: { $0.tally == tally }), added > 0 else { return 1.8 }
+        let f = min(1, max(0, (c.threshold - (total - added)) / added))
+        return 1.8 * (1 - sqrt(1 - f))
+    }
+
     private var accessibilityText: String {
         let added = kmLead ? "\(Format.number(addedKm, decimals: 1)) kilometres" : "\(Format.duration(hours: addedHours)) hours"
         let total = kmLead ? "\(Format.number(you.all.km, decimals: 0)) kilometres" : "\(Format.number(you.all.hours, decimals: 1)) hours"
-        return "\(rides.count == 1 ? "New ride" : "\(rides.count) new rides") added: \(added). All time: \(total), \(you.all.rides) rides."
+        var earned = badges.isEmpty ? "" : " Badge earned: " + badges.map(\.title).joined(separator: ", ") + "."
+        if !prs.isEmpty { earned += " Climb PR: " + prs.map { $0.name ?? "a climb" }.joined(separator: ", ") + "." }
+        if !levels.isEmpty {
+            earned += " " + levels.map { "Level \($0.level), \(LevelText.threshold($0.tally, $0.threshold))" }.joined(separator: ". ") + "."
+        }
+        return "\(rides.count == 1 ? "New ride" : "\(rides.count) new rides") added: \(added). All time: \(total), \(you.all.rides) rides." + earned
     }
 }
 

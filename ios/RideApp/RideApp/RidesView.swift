@@ -70,7 +70,10 @@ struct RidesView: View {
             .background(Theme.ground.ignoresSafeArea())
             .overlay(alignment: .bottom) {
                 if !arrived.isEmpty, let you = model.you {
-                    NewRideMoment(rides: arrived, you: you) {
+                    NewRideMoment(rides: arrived, you: you,
+                                  badges: arrived.flatMap { model.badgesEarned(on: $0.rideId) },
+                                  prs: arrived.flatMap { model.prsSet(on: $0.rideId) },
+                                  levels: arrived.flatMap { model.levelsPassed(on: $0.rideId) }) {
                         withAnimation(.spring(response: 0.45, dampingFraction: 0.9)) { celebrateSince = nil }
                     }
                     .padding(.horizontal, 12).padding(.bottom, 8)
@@ -274,12 +277,19 @@ struct RideDetailView: View {
                 // The collectible card first: it's the ride's story, and what gets shared.
                 RideCard(renderer: card, rideId: ride.rideId)
 
+                // What this ride earned (30 Nov 2026: a badge used to arrive silently, only in You), and the
+                // levels it took you past, said quietly.
+                let earned = model.badgesEarned(on: ride.rideId)
+                let passed = model.levelsPassed(on: ride.rideId)
+                if !earned.isEmpty || !passed.isEmpty { BadgesEarned(badges: earned, levels: passed) }
+
                 // Then the scannable layer and the profiles: drag across them and the card's map follows.
                 if let p = rideProfile, p.count > 1 {
                     if !p.moments.isEmpty { MomentsRow(profile: p, scrub: $scrub) }
                     ProfilesPanel(profile: p, scrub: $scrub)
                     if let z = p.zone2 { Zone2RidePanel(zone: z) }
                     if !p.reps.isEmpty { RepsPanel(profile: p, scrub: $scrub) }
+                    if let prs = p.prs, !prs.isEmpty { PRPanel(rideId: ride.rideId, prs: prs, scrub: $scrub) }
                     if !p.climbs.isEmpty { ClimbsPanel(profile: p, scrub: $scrub) }
                 }
 

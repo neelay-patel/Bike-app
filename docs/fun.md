@@ -26,6 +26,21 @@ Distance (50 to 200 km rides), Climbing (1,000 and 2,000 m days, an Everest mont
 50 to 250 rides), Consistency (4, 10, 26-week streaks; every month of a year), Speed (fast fifty, thirty club),
 Routes (10 and 50 home-loop laps, 10 times up a climb), Dawn patrol (started before 6:30 local time; rides far
 from home use the local time there). Each records the ride and date it was earned; the rest show progress.
+Earning one is a moment (30 Nov 2026): the ride's card carries a sand stamp in the map's corner ("BADGE · CENTURY", also on a shared card), the ride page shows it under the card, and the new-ride moment on Efforts gets a line for it.
+
+## Moments between the badges: climb PRs and levels (30 Nov 2026)
+Three sizes of win, **one celebration per ride**: badge, then PR, then level (the rest are listed quietly).
+`rideengine/analysis/moments.py`, sent with GET /v1/collection (`levels`, `prs`) and each ride's profile (`prs`).
+- **Levels**: every 500 km, 5,000 m, 25 hours and 25 rides, indoor riding counted. A round number that is a
+  badge (1,000 km, 100 rides) is the badge's moment only. You's totals show "LV n", ten dots and how far to
+  the next; the ride page says "Took you past 4,000 km: level 8."
+- **Climb PRs**: faster than every earlier time up a climb you repeat, with at least 3 of them, by 2% or 5 s,
+  whichever is bigger; road rides only. Faster but short of that is "close", said quietly, never celebrated.
+  The ride page has a PR panel (tap to see it on the map). A PR doesn't take the card's headline.
+- **Dot bursts** (`Moments.swift`, `DotBurst`): round dots in the card's five stripe colours that shoot out,
+  hang, fall and fade only at the end; a badge's fan up across the screen (3.6 s), a level's burst from the
+  total as it counts past the line (2.9 s), a PR's pop from its chip (2.3 s). None with Reduce Motion. Debug
+  builds launched with `-burstDemo` show all three. Mock: the canvas's "Sixth pass".
 
 ## Holo cards
 A ride is holo when it set an **all-time best** (distance, climbing, time, speed, power) or a **first** (first

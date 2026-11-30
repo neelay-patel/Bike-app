@@ -51,8 +51,9 @@ struct YouView: View {
                     if let you = model.you, you.all.rides > 0 {
                         BestsCabinet(bests: you.bests, rides: model.rides)
                         SectionTitle("Every ride adds up")
-                        AllTimeHero(tally: you.all)
-                        TotalsPanel(you: you)
+                        let levels = model.collection?.levels?.tallies ?? []
+                        AllTimeHero(tally: you.all, level: levels.first { $0.id == "km" })
+                        TotalsPanel(you: you, levels: levels)
                         // Prizes are put away (18 Nov 2026) until there's a fun engagement model to bring them
                         // back into; PrizeShelf and the server's milestones are kept for then.
                         YearCompare(you: you)
@@ -358,6 +359,8 @@ struct CountingText: View, Animatable {
 /// Cobalt hero: every kilometre on record, counting up, and what that distance would get you.
 private struct AllTimeHero: View {
     let tally: YouSummary.Tally
+    /// The distance level, its dots to the next and how far (30 Nov 2026).
+    var level: CollectionSummary.Levels.Tally?
     @State private var shown = false
 
     var body: some View {
@@ -375,6 +378,7 @@ private struct AllTimeHero: View {
                     }
                 }
             }
+            if let level { LevelLine(tally: level) }
             if let crow = tally.crowFlies {
                 Text("About \(crow), as the crow flies.")
                     .font(Theme.text(14)).foregroundStyle(Color(hex: 0xE3E8F7))
@@ -402,15 +406,16 @@ private struct AllTimeHero: View {
 /// Dark panel: hours (first: time on the bike is what everything grows from), rides, climbing, streak.
 private struct TotalsPanel: View {
     let you: YouSummary
+    var levels: [CollectionSummary.Levels.Tally] = []
     @State private var shown = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)],
                       alignment: .leading, spacing: 14) {
-                stat("In the saddle", you.all.hours, "h")
-                stat("Rides", Double(you.all.rides), nil)
-                stat("Climbed", you.all.ascentM, "m")
+                stat("In the saddle", you.all.hours, "h", level: "hours")
+                stat("Rides", Double(you.all.rides), nil, level: "rides")
+                stat("Climbed", you.all.ascentM, "m", level: "ascent")
                 stat("Longest streak", Double(you.streak.longestWeeks), "weeks")
             }
             Rectangle().fill(Theme.panelLine).frame(height: 1)
@@ -423,12 +428,16 @@ private struct TotalsPanel: View {
         .onFirstSeen { withAnimation(.easeOut(duration: 1.4)) { shown = true } }
     }
 
-    private func stat(_ label: String, _ value: Double, _ unit: String?) -> some View {
+    private func stat(_ label: String, _ value: Double, _ unit: String?, level: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             MonoLabel(label, color: Theme.panelLabel)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 CountingText(value: shown ? value : 0).font(Theme.hero(34))
                 if let unit { Text(unit).font(Theme.text(14, .medium)) }
+            }
+            // The level, and the dots and distance to the next (30 Nov 2026): stacked, the panel is narrow.
+            if let t = levels.first(where: { $0.id == level }) {
+                LevelStack(tally: t)
             }
         }
         .accessibilityElement(children: .combine)

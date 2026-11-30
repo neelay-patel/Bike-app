@@ -20,6 +20,8 @@ struct RideProfile: Decodable {
     let reps: [Rep]
     let zone2: Zone2Split?
     let moments: [Moment]
+    /// PRs and near misses on the climbs you repeat, where they were on this ride (30 Nov 2026).
+    let prs: [PR]?
     let avg: Avg
     let totals: Totals
     let focus: String
@@ -29,6 +31,11 @@ struct RideProfile: Decodable {
         let hr: Double?; let watts: Double?
     }
     struct Phase: Decodable { let kind: String; let a: Int; let b: Int }
+    struct PR: Decodable, Hashable {
+        let kind: String; let name: String?; let km: Double?; let grade: Double?; let seconds: Int
+        let bestBefore: Int; let bestBeforeStart: Double; let fasterS: Int; let neededS: Int; let nth: Int?
+        let a: Int; let b: Int
+    }
     struct Rep: Decodable, Hashable {
         let name: String; let a: Int; let b: Int; let watts: Int; let minutes: Int?
         let thirds: [Int?]?; let target: [Int]?; let line: String?
