@@ -6,6 +6,10 @@ import SwiftUI
 /// Everything comes from the server's rules (rideengine/analysis/headline.py, records.py), not an AI model.
 struct YouView: View {
     @EnvironmentObject var model: AppModel
+    @ObservedObject private var router = TabRouter.shared
+    /// Changed when you leave the tab, so coming back to You opens its main page, not Settings or whatever
+    /// was open (2 Dec 2026). The stack is rebuilt while the tab is hidden, so nothing visibly jumps.
+    @State private var stack = 0
 
     var body: some View {
         NavigationStack {
@@ -74,6 +78,10 @@ struct YouView: View {
             .background(Theme.ground.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .refreshable { await model.refresh() }
+        }
+        .id(stack)
+        .onChange(of: router.tab) { old, new in
+            if old == 2 && new != 2 { stack += 1 }
         }
     }
 
