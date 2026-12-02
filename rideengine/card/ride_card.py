@@ -25,6 +25,7 @@ from datetime import datetime
 
 from ..analysis.basics import summary
 from ..model import Ride, haversine
+from ..sources import attribution
 
 TOKENS = os.path.join(os.path.dirname(__file__), "..", "..", "design", "tokens.json")
 W, MAP_H = 336, 262
@@ -237,6 +238,10 @@ def ride_card(ride: Ride, number: int | None = None, name: str | None = None, he
              ("Avg speed", "indoor" if no_km or not s["avg_kmh"] else f"{_hero(s['avg_kmh'], 1)} km/h"),
              ("Calories", _hero(s["calories"]) if s["calories"] else "–")]
     stripes = "".join(f'<div style="height:4px;background:{x}"></div>' for x in c["stripes"])
+    # Under the name, on every card and every shared image: the date, and "Garmin Edge 840" when Garmin's data is
+    # in the ride (Garmin's brand rules: beside the title, never hidden).
+    by = attribution(ride)
+    dateline_text = f"{when:%a %-d %b %Y}" + (f" · {by}" if by else "")
     tag = f"★ PB · NO. {number}" if holo and number else (f"NO. {number}" if number else "")
     aria = f"Route of {html.escape(name)}, {_num(km, 1)} km" + (f", heart rate peaked at {round(peak[3])} bpm" if peak else "")
     hcolor, tcolor = (c["ink"], c["ink"]) if holo else ("#FFFFFF", "#E2DADC")
@@ -264,7 +269,7 @@ def ride_card(ride: Ride, number: int | None = None, name: str | None = None, he
         effort = _effort_band(ride, c)
         route = f"""<div style="position:relative;background:{c['cobalt']};height:{MAP_H}px">
 <svg width="{W}" height="{MAP_H}" viewBox="0 0 {W} {MAP_H}" role="img" aria-label="The ride's effort, minute by minute" style="position:absolute;left:0;top:0">{effort}</svg>
-<p style="position:absolute;left:14px;top:12px;margin:0;{label};color:#E3E8F7">{when:%a %-d %b %Y}</p>
+<p style="position:absolute;left:14px;top:12px;margin:0;{label};color:#E3E8F7">{html.escape(dateline_text)}</p>
 {mark}
 {stamp}
 </div>"""
@@ -277,7 +282,7 @@ def ride_card(ride: Ride, number: int | None = None, name: str | None = None, he
 {marks}
 {scrub}
 </svg>
-<p style="position:absolute;left:14px;top:12px;margin:0;{label};color:#E3E8F7">{when:%a %-d %b %Y}</p>
+<p style="position:absolute;left:14px;top:12px;margin:0;{label};color:#E3E8F7">{html.escape(dateline_text)}</p>
 {mark}
 {stamp}
 </div>"""

@@ -78,6 +78,7 @@ struct TrainView: View {
                     }
                     Text("Training guidance from your own data, not medical advice.")
                         .font(Theme.mono(11)).foregroundStyle(Theme.label).padding(.horizontal, 4)
+                    GarminDerivedNote()
                     Color.clear.frame(height: 76)       // room for the ask bar
                 }
                 .padding(.horizontal, 16).padding(.bottom, 24)

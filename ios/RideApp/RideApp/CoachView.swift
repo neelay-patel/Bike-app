@@ -76,6 +76,7 @@ struct CoachView: View {
                         if let error { Text(error).font(Theme.text(13)).foregroundStyle(Theme.heart) }
                         Text("Training guidance from your own data, not medical advice.")
                             .font(Theme.mono(11)).foregroundStyle(Theme.label).padding(.horizontal, 4)
+                        GarminDerivedNote()
                         Color.clear.frame(height: 1).id("end")
                     } else {
                         ProgressView().frame(maxWidth: .infinity).padding(40)

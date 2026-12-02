@@ -21,7 +21,7 @@ from rideengine.clean import SESSION_GAP_S, _size, hidden_reasons
 from rideengine.importers.recording_json import recording_from_dict, recording_to_dict
 from rideengine.merge import build_rides
 from rideengine.model import Recording, Ride
-from rideengine.sources import allowed, blocked_sources, sources_used
+from rideengine.sources import allowed, attribution, blocked_sources, sources_used
 
 from . import db
 from .config import Settings
@@ -32,6 +32,17 @@ from .insights import Insights
 FIRST_SYNC_DAYS = 90      # history pulled on first connect unless a start date is given
 RESYNC_OVERLAP_DAYS = 2   # later syncs look back a little, in case a ride synced late
 _SAFE_ID = re.compile(r"[^A-Za-z0-9._-]")
+
+
+def _remove_raw(path: Optional[str]) -> None:
+    """An original file and the note kept beside it (a Garmin push's device name)."""
+    for p in (path, (path or "") + ".meta.json"):
+        if p and os.path.exists(p):
+            os.remove(p)
+
+
+# Providers that deliver the same Garmin activity under the same id: a ride already in from one isn't added again.
+GARMIN_FAMILY = ("garmin", "garmin_personal")
 
 
 def _hash(token: str) -> str:
@@ -53,7 +64,11 @@ class Backend:
         os.makedirs(settings.raw_dir, exist_ok=True)
         self.db = db.connect(settings.database)
         self.vault = Vault(load_key(settings.secret_key_file))
-        self.registry = registry if registry is not None else REGISTRY
+        self.registry = dict(registry if registry is not None else REGISTRY)
+        if registry is None and settings.garmin_client_id:   # Garmin sign-in, once its keys are set
+            from .connectors.garmin import Garmin
+            self.registry["garmin"] = Garmin(settings.garmin_client_id, settings.garmin_client_secret,
+                                             settings.public_base_url.rstrip("/") + "/garmin/callback")
         self.lock = threading.RLock()
         self._stop = threading.Event()
         self.insights = Insights(self, background=background)
@@ -69,6 +84,7 @@ class Backend:
         from .auth_apple import AppleVerifier
         self.apple = AppleVerifier(settings.apple_audience)   # Sign in with Apple (tests swap its keys)
         self.imports: dict[int, dict] = {}   # a Garmin history file being added, per rider
+        self._push_lock = threading.Lock()   # one push_work at a time
 
     def connector(self, provider: str):
         if provider not in self.registry:
@@ -123,6 +139,7 @@ class Backend:
     def delete_account(self, user_id: int) -> dict:
         """Everything about a rider: every row in every table, their original files, then the account."""
         removed = {}
+        self._revoke_all(user_id)   # tell providers first (Garmin requires it), while the tokens still exist
         with self.lock:
             tables = [r["name"] for r in self.db.execute(
                 "SELECT name FROM sqlite_master WHERE type = 'table' AND name != 'users'")]
@@ -208,16 +225,40 @@ class Backend:
                 "secret = excluded.secret, status = 'connected', detail = NULL",
                 (user_id, provider, self.vault.seal(secret), db.now()))
 
-    def disconnect(self, user_id: int, provider: str) -> int:
-        """Forget the credentials and everything that provider delivered. Returns recordings removed."""
+    def _revoke_all(self, user_id: int) -> None:
         with self.lock:
+            rows = self.db.execute("SELECT provider, secret FROM connections WHERE user_id = ?", (user_id,)).fetchall()
+        for r in rows:
+            self._revoke(r["provider"], r["secret"])
+
+    def _revoke(self, provider: str, sealed: bytes) -> None:
+        """Tell the provider the rider disconnected, if it wants to know. Never blocks the disconnect."""
+        c = self.registry.get(provider)
+        if c is None or not hasattr(c, "revoke"):
+            return
+        try:
+            c.revoke(self.vault.open(sealed))
+        except Exception:
+            pass
+
+    def disconnect(self, user_id: int, provider: str, revoke: bool = True) -> int:
+        """Forget the credentials and everything that provider delivered. Returns recordings removed.
+        revoke: tell the provider too (not when the provider told us)."""
+        if revoke:
+            with self.lock:
+                row = self.db.execute("SELECT secret FROM connections WHERE user_id = ? AND provider = ?",
+                                      (user_id, provider)).fetchone()
+            if row:
+                self._revoke(provider, row["secret"])
+        with self.lock:
+            self.db.execute("DELETE FROM provider_accounts WHERE user_id = ? AND provider = ?", (user_id, provider))
+            self.db.execute("DELETE FROM push_inbox WHERE user_id = ? AND provider = ?", (user_id, provider))
             rows = self.db.execute("SELECT external_id, start_t, end_t, raw_path FROM recordings "
                                    "WHERE user_id = ? AND provider = ?", (user_id, provider)).fetchall()
             self.db.execute("DELETE FROM connections WHERE user_id = ? AND provider = ?", (user_id, provider))
             self.db.execute("DELETE FROM recordings WHERE user_id = ? AND provider = ?", (user_id, provider))
             for r in rows:
-                if r["raw_path"] and os.path.exists(r["raw_path"]):
-                    os.remove(r["raw_path"])
+                _remove_raw(r["raw_path"])
             for r in rows:
                 self.remerge(user_id, r["start_t"], r["end_t"])
             self.db.execute("DELETE FROM metrics WHERE user_id = ? AND provider = ?", (user_id, provider))
@@ -277,8 +318,9 @@ class Backend:
             since = back.isoformat()
 
         def known(external_id: str) -> bool:
-            # Already stored, or deleted by the rider (then it stays deleted).
-            return self.has_recording(user_id, provider, external_id) or self.is_deleted(user_id, provider, external_id)
+            # Already stored, or deleted by the rider (then it stays deleted); a Garmin ride from either route.
+            return any(self.has_recording(user_id, p, external_id) or self.is_deleted(user_id, p, external_id)
+                       for p in (GARMIN_FAMILY if provider in GARMIN_FAMILY else (provider,)))
 
         new, skipped, status, detail = 0, 0, "connected", None
         try:
@@ -313,7 +355,8 @@ class Backend:
         out = {}
         for r in rows:
             c = self.registry.get(r["provider"])
-            if c is None or c.info.auth == "device" or (r["last_sync_at"] or 0) > db.now() - max_age_s:
+            if c is None or c.info.auth == "device" or getattr(c, "push", False) \
+                    or (r["last_sync_at"] or 0) > db.now() - max_age_s:
                 continue
             try:
                 out[r["provider"]] = self.sync(user_id, r["provider"])["new"]
@@ -334,8 +377,205 @@ class Backend:
                         self.sync_due(uid, max_age_s=interval * 0.8)
                     except Exception:   # one rider's trouble never stops the others' syncs
                         pass
+                for job in (self.push_work, self.keep_tokens_alive):   # pushes a restart left; Garmin's tokens
+                    try:
+                        job()
+                    except Exception:
+                        pass
 
         threading.Thread(target=loop, name="poll-sources", daemon=True).start()
+
+    # --- Garmin Connect: sign in with Garmin, rides pushed (backend/connectors/garmin.py) ------------------
+    STATE_TTL_S = 10 * 60
+    PUSH_KINDS = ("activityFiles", "deregistrations", "userPermissionsChange")
+    PUSH_KEEP = ("userId", "summaryId", "activityId", "fileType", "callbackURL", "activityType", "deviceName",
+                 "startTimeInSeconds", "manual", "permissions", "changeTimeInSeconds")   # no names or notes
+
+    def _garmin(self):
+        c = self.registry.get("garmin")
+        if c is None or not getattr(c, "configured", False):
+            raise ConnectorError("Garmin sign-in isn't set up on this server yet.")
+        return c
+
+    def garmin_start(self, user_id: int) -> str:
+        """The address the app opens so the rider can approve Rohv on Garmin's site."""
+        from .connectors.garmin import pkce_pair
+        c = self._garmin()
+        verifier, challenge = pkce_pair()
+        state = secrets.token_urlsafe(24)
+        with self.lock:
+            self.db.execute("DELETE FROM oauth_states WHERE created_at < ?", (db.now() - self.STATE_TTL_S,))
+            self.db.execute("INSERT INTO oauth_states (state, user_id, provider, verifier, created_at) "
+                            "VALUES (?, ?, 'garmin', ?, ?)", (state, user_id, self.vault.seal({"v": verifier}), db.now()))
+        return c.authorize_url(state, challenge)
+
+    def garmin_finish(self, state: str, code: Optional[str], error: Optional[str] = None) -> dict:
+        """Garmin's redirect back: {"ok", "message"}. The sign-in is used once, whatever happens."""
+        with self.lock:
+            row = self.db.execute("SELECT user_id, verifier, created_at FROM oauth_states WHERE state = ? "
+                                  "AND provider = 'garmin'", (state or "",)).fetchone()
+            self.db.execute("DELETE FROM oauth_states WHERE state = ?", (state or "",))
+        if row is None or row["created_at"] < db.now() - self.STATE_TTL_S:
+            return {"ok": False, "message": "That Garmin sign-in has expired. Start again from Rohv."}
+        if error or not code:
+            return {"ok": False, "message": "Rohv wasn't given access to Garmin, so nothing changed."}
+        uid = row["user_id"]
+        try:
+            c = self._garmin()
+            secret = c.exchange(code, self.vault.open(row["verifier"])["v"])
+        except ConnectorError as exc:
+            return {"ok": False, "message": str(exc)}
+        gid = secret["garmin_user_id"]
+        with self.lock:
+            other = self.db.execute("SELECT user_id FROM provider_accounts WHERE provider = 'garmin' AND account_id = ?",
+                                    (gid,)).fetchone()
+            if other and other["user_id"] != uid:
+                return {"ok": False, "message": "That Garmin account is already connected to another Rohv account."}
+            status, detail = self._garmin_permission_state(secret.get("permissions"))
+            self.db.execute(
+                "INSERT INTO connections (user_id, provider, secret, status, detail, created_at) "
+                "VALUES (?, 'garmin', ?, ?, ?, ?) ON CONFLICT (user_id, provider) DO UPDATE SET "
+                "secret = excluded.secret, status = excluded.status, detail = excluded.detail",
+                (uid, self.vault.seal(secret), status, detail, db.now()))
+            self.db.execute("INSERT OR REPLACE INTO provider_accounts (provider, account_id, user_id, created_at) "
+                            "VALUES ('garmin', ?, ?, ?)", (gid, uid, db.now()))
+        return {"ok": True, "message": "Garmin is connected. Your next ride will arrive by itself."}
+
+    @staticmethod
+    def _garmin_permission_state(perms) -> tuple[str, Optional[str]]:
+        if perms is not None and "ACTIVITY_EXPORT" not in perms:
+            return "error", ("Activity sharing with Rohv is off in Garmin Connect. Turn it on there and new "
+                             "rides will arrive.")
+        return "connected", None
+
+    def garmin_receive(self, body: dict, client_id: Optional[str], ip: Optional[str]) -> int:
+        """A push from Garmin: check it's Garmin, keep each item for a known rider, and return at once (the work
+        happens in push_work, after the answer). Raises PermissionError if it isn't from Garmin."""
+        from .connectors.garmin import CYCLING_TYPES, from_garmin
+        c = self._garmin()
+        if not client_id or not secrets.compare_digest(client_id, c.client_id):
+            raise PermissionError("wrong client")
+        if self.settings.garmin_check_ip and not from_garmin(ip):
+            raise PermissionError("not from Garmin")
+        kept = 0
+        with self.lock:
+            for kind in self.PUSH_KINDS:
+                items = body.get(kind) if isinstance(body, dict) else None
+                for item in items if isinstance(items, list) else []:
+                    if not isinstance(item, dict):
+                        continue
+                    if kind == "activityFiles" and str(item.get("activityType", "")).upper() not in CYCLING_TYPES:
+                        continue   # not a ride: never downloaded
+                    row = self.db.execute("SELECT user_id FROM provider_accounts WHERE provider = 'garmin' "
+                                          "AND account_id = ?", (str(item.get("userId", "")),)).fetchone()
+                    if row is None:
+                        continue
+                    slim = {k: item[k] for k in self.PUSH_KEEP if k in item}
+                    self.db.execute("INSERT INTO push_inbox (user_id, provider, kind, body, received_at) "
+                                    "VALUES (?, 'garmin', ?, ?, ?)", (row["user_id"], kind, json.dumps(slim), db.now()))
+                    kept += 1
+        return kept
+
+    def push_work(self, limit: int = 50) -> dict:
+        """Handle kept pushes: download and add rides, disconnect, note permission changes. Safe to call from the
+        push handler's background task and the poll loop at once (one runs, the other returns)."""
+        if not self._push_lock.acquire(blocking=False):
+            return {}
+        done: dict = {}
+        try:
+            with self.lock:
+                self.db.execute("DELETE FROM push_inbox WHERE received_at < ?", (db.now() - 7 * 86400,))
+                rows = self.db.execute("SELECT id, user_id, kind, body FROM push_inbox WHERE done_at IS NULL "
+                                       "AND tries < 5 ORDER BY id LIMIT ?", (limit,)).fetchall()
+            for r in rows:
+                with self.lock:
+                    self.db.execute("UPDATE push_inbox SET tries = tries + 1 WHERE id = ?", (r["id"],))
+                try:
+                    result = self._push_item(r["user_id"], r["kind"], json.loads(r["body"]))
+                except ConnectorError as exc:   # left for another try (the poll loop), up to 5
+                    with self.lock:
+                        self.db.execute("UPDATE push_inbox SET result = ? WHERE id = ?", (str(exc)[:200], r["id"]))
+                    continue
+                with self.lock:
+                    self.db.execute("UPDATE push_inbox SET done_at = ?, result = ? WHERE id = ?",
+                                    (db.now(), result, r["id"]))
+                done[result] = done.get(result, 0) + 1
+        finally:
+            self._push_lock.release()
+        return done
+
+    def _push_item(self, uid: int, kind: str, item: dict) -> str:
+        if kind == "deregistrations":
+            self.disconnect(uid, "garmin", revoke=False)   # removed in Garmin Connect: everything goes
+            return "disconnected"
+        with self.lock:
+            row = self.db.execute("SELECT secret FROM connections WHERE user_id = ? AND provider = 'garmin'",
+                                  (uid,)).fetchone()
+        if row is None:
+            return "not connected"
+        secret = self.vault.open(row["secret"])
+        if kind == "userPermissionsChange":
+            secret["permissions"] = list(item.get("permissions") or [])
+            status, detail = self._garmin_permission_state(secret["permissions"])
+            with self.lock:
+                self.db.execute("UPDATE connections SET secret = ?, status = ?, detail = ? WHERE user_id = ? "
+                                "AND provider = 'garmin'", (self.vault.seal(secret), status, detail, uid))
+            return "permissions"
+        aid = str(item.get("activityId") or item.get("summaryId") or "")
+        if not aid or any(self.has_recording(uid, p, aid) or self.is_deleted(uid, p, aid) for p in GARMIN_FAMILY):
+            return "known"
+        c = self._garmin()
+        try:
+            kind_, blob = c.download(secret, str(item.get("callbackURL", "")), str(item.get("fileType", "FIT")))
+        except ConnectorError as exc:
+            if "already used" in str(exc) or "isn't on apis.garmin.com" in str(exc) or "can't read" in str(exc):
+                return str(exc)[:200]   # retrying won't help
+            raise
+        finally:
+            with self.lock:   # tokens may have been refreshed
+                self.db.execute("UPDATE connections SET secret = ? WHERE user_id = ? AND provider = 'garmin'",
+                                (self.vault.seal(secret), uid))
+        h = hashlib.sha256(blob).hexdigest()[:24]
+        if self.has_recording(uid, "garmin_file", h) or self.is_deleted(uid, "garmin_file", h):
+            return "known"
+        folder = os.path.join(self.settings.raw_dir, str(uid), "garmin")
+        os.makedirs(folder, exist_ok=True)
+        meta = os.path.join(folder, f"{_SAFE_ID.sub('_', aid)}.{_SAFE_ID.sub('', kind_)}.meta.json")
+        with open(meta, "w") as fh:
+            json.dump({"deviceName": item.get("deviceName"), "activityType": item.get("activityType")}, fh)
+        try:
+            self.ingest(uid, "garmin", aid, kind_, blob)
+        except ValueError:
+            os.remove(meta)
+            return "unreadable"
+        with self.lock:
+            self.db.execute("UPDATE connections SET last_sync_at = ? WHERE user_id = ? AND provider = 'garmin'",
+                            (db.now(), uid))
+        return "added"
+
+    def keep_tokens_alive(self) -> int:
+        """Garmin's refresh tokens last about three months and each use gives a new one: renew any with under a
+        month left, so a rider who stops riding for a while stays connected. Returns how many were renewed."""
+        c = self.registry.get("garmin")
+        if c is None or not getattr(c, "configured", False):
+            return 0
+        with self.lock:
+            rows = self.db.execute("SELECT user_id, secret FROM connections WHERE provider = 'garmin'").fetchall()
+        n = 0
+        for r in rows:
+            secret = self.vault.open(r["secret"])
+            if not c.needs_keep_alive(secret):
+                continue
+            try:
+                c.refresh(secret)
+                status, detail = self._garmin_permission_state(secret.get("permissions"))
+                n += 1
+            except ConnectorError:
+                status, detail = "error", "Garmin's sign-in has run out. Connect Garmin again."
+            with self.lock:
+                self.db.execute("UPDATE connections SET secret = ?, status = ?, detail = ? WHERE user_id = ? "
+                                "AND provider = 'garmin'", (self.vault.seal(secret), status, detail, r["user_id"]))
+        return n
 
     # --- upload (device connectors) ------------------------------------------------------------
     def upload(self, user_id: int, provider: str, payload: bytes) -> Recording:
@@ -378,8 +618,7 @@ class Backend:
                 self.db.execute("INSERT OR REPLACE INTO deleted_recordings (user_id, provider, external_id, start_t, "
                                 "end_t, deleted_at) VALUES (?, ?, ?, ?, ?, ?)",
                                 (user_id, r["provider"], r["external_id"], r["start_t"], r["end_t"], db.now()))
-                if r["raw_path"] and os.path.exists(r["raw_path"]):
-                    os.remove(r["raw_path"])
+                _remove_raw(r["raw_path"])
             lo = min([ride.start] + [r["start_t"] for r in gone])
             hi = max([ride.end] + [r["end_t"] for r in gone])
             self.remerge(user_id, lo, hi)
@@ -2090,7 +2329,16 @@ class Backend:
         c = self.collection(user_id)
         r = c["rider"]
         return rider_card(r, r["avatar"], name=r["name"], badges_earned=r["badges_earned"],
-                          badges_total=r["badges_total"], fonts=fonts, background=background)
+                          badges_total=r["badges_total"], fonts=fonts, background=background,
+                          garmin=", ".join(self.garmin_devices(user_id)) or None)
+
+    def garmin_devices(self, user_id: int) -> list[str]:
+        """The Garmin devices behind a rider's rides, most rides first ("Garmin Edge 840"; "Garmin" only when no
+        ride names its model): what a view of their totals names, under Garmin's brand rules."""
+        from collections import Counter
+        count = Counter(r["attribution"] for r in self.rides(user_id) if r.get("attribution"))
+        named = [d for d in count if d != "Garmin"]
+        return sorted(named or list(count), key=lambda d: -count[d])
 
     # --- goals (rideengine/analysis/goals.py, docs/coaching.md) --------------------------------------
     def _goal_context(self, user_id: int) -> dict:
@@ -2838,7 +3086,7 @@ def _shape(points: list, n: int = 64) -> list[list[float]]:
     return [[round((x - min(xs) + ox) / span, 3), round((y - min(ys) + oy) / span, 3)] for x, y in xy]
 
 
-BRIEF_VERSION = 2   # bump when describe() or summary() change what they return: briefs are then redone
+BRIEF_VERSION = 3   # bump when describe() or summary() change what they return: briefs are then redone
 
 
 class _Shape:
@@ -2861,6 +3109,7 @@ def brief(ride_id: str, ride: Ride) -> dict:
 def describe(ride_id: str, ride: Ride) -> dict:
     """A ride without its samples: summary, where each value came from, what it may be used for."""
     return {"ride_id": ride_id, "summary": summary(ride), "sources": sorted(sources_used(ride.provenance)),
+            "attribution": attribution(ride),   # "Garmin Edge 840" under the title (Garmin's brand rules)
             "provenance": ride.provenance, "recordings": ride.recordings, "excluded": ride.excluded, "added": ride.added,
             "use": {u: {"allowed": allowed(ride.provenance, u),
                         "blocked_by": sorted(blocked_sources(ride.provenance, u))} for u in ("ai", "share")}}

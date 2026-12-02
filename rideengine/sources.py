@@ -91,6 +91,24 @@ def sources_used(provenance: dict) -> set[str]:
     return out
 
 
+def garmin_label(device: str | None) -> str:
+    """Garmin's brand rules: "Garmin [device model]" when the model is known, else "Garmin". A recording named
+    only by its file type ("Garmin (FIT)") or made by another app and synced through Garmin ("Zwift (via Garmin)")
+    has no known model."""
+    d = " ".join((device or "").split())
+    if d.lower().startswith("garmin ") and not d[7:].startswith("("):
+        return d
+    return "Garmin"
+
+
+def attribution(ride) -> str | None:
+    """What a view, card or shared image of this ride names under its title: "Garmin Edge 840" when Garmin's data
+    is in it (Garmin's brand rules, CLAUDE.md), else None."""
+    if "garmin" not in sources_used(ride.provenance):
+        return None
+    return garmin_label((getattr(ride, "devices", None) or {}).get("garmin"))
+
+
 def blocked_sources(provenance: dict, use: str) -> set[str]:
     """Sources in this ride whose data may not (or not yet) be used for `use` ("ai" or "share")."""
     return {s for s in sources_used(provenance) if SOURCE_POLICY.get(s, {}).get(use) is not True}

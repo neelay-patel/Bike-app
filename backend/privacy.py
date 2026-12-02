@@ -3,7 +3,7 @@ CLAUDE.md's rules on what is read from each source; change both together. Garmin
 says what Garmin data is read, why, who else handles it, and how it's deleted."""
 from .site import mail_link, page as site_page
 
-UPDATED = "1 December 2026"
+UPDATED = "2 December 2026"
 
 _BODY = """
 <p class="lab">Rohv · privacy</p>
@@ -34,7 +34,22 @@ calories. Rohv doesn't request your other activities, sleep, stress, steps or an
 
 <h2>What it's used for</h2>
 <p>Only to show you your own riding: merging each ride from your devices, your ride cards, tallies and bests, your
-training plan and the coach's words. Your data is never sold, never used for ads, and never used to train AI models.</p>
+training plan and the coach's words. Your data is never sold, never shared for anyone else's use, never used for ads,
+and never used to train, evaluate or improve AI models.</p>
+
+<h2>AI transparency</h2>
+<ul>
+<li>Rohv's numbers (your totals, bests, training load and plan) are worked out by Rohv's own code, not by AI.</li>
+<li>Rohv has an optional AI coach, written by Anthropic's Claude, that puts your riding into words and answers your
+questions. <b>It is off unless you ask for it.</b> It is only turned on with your explicit agreement, after you've been
+told what it receives.</li>
+<li>When it's on, it receives a summary of your riding (including rides from Garmin and Apple Health), plan, goal and
+recovery: numbers and dates, never your GPS tracks, where you ride or your original files.</li>
+<li><b>You can withdraw at any time</b> by asking for the coach to be turned off ({contact}). It's turned off the same
+day, nothing more is sent, and Rohv keeps working without it.</li>
+<li>Nothing from your data, including Garmin data, is used to train, evaluate or improve any AI model, by us or by
+Anthropic.</li>
+</ul>
 
 <h2>Who sees it</h2>
 <ul>
@@ -60,8 +75,14 @@ models on it or keep it beyond what they need to answer.</li>
 <p>On Rohv's server in Toronto, over encrypted connections. Keys and sign-in tokens for other services, such as Garmin,
 are stored encrypted, and Rohv never sees your Garmin password.</p>
 
-<h2>Removing it</h2>
+<h2>Your choices: see, correct, export, remove</h2>
 <ul>
+<li><b>See it:</b> everything Rohv keeps about you is shown to you in the app.</li>
+<li><b>Correct it:</b> change your name, avatar or goal in the app; delete a ride that's wrong; or ask us to
+fix anything else.</li>
+<li><b>Export it:</b> ask ({contact}) and we'll send you a copy of your data, including the original ride files, within
+30 days.</li>
+<li><b>Withdraw consent:</b> disconnect any source, turn the AI coach off, or delete your account, as below.</li>
 <li><b>Disconnect a source</b> (You › Sources) and everything it delivered is deleted. Disconnecting Garmin also removes
 Rohv's access to your Garmin account; you can remove it from Garmin Connect's settings too.</li>
 <li><b>Delete account.</b> Settings › Your account › Delete my account deletes everything: rides, files, recovery data,

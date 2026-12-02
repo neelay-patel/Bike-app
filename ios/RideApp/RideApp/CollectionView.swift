@@ -229,6 +229,10 @@ struct EffortCollection: View {
                 VStack(alignment: .leading, spacing: 2) {
                     SectionTitle("Your collection").padding(.horizontal, -4)
                     MonoLabel(subtitle(cards))
+                    // Garmin's brand rules: a multi-ride display names the devices once, in its header.
+                    if !model.garminDevices.isEmpty {
+                        MonoLabel("Rides from " + model.garminDevices.joined(separator: ", "))
+                    }
                 }
                 Spacer()
                 if !showingHidden && model.collection != nil {

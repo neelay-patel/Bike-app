@@ -92,3 +92,33 @@ backend/  connections (encrypted tokens) → raw file kept → connector.normali
 - A domain plus a short privacy policy page (every provider asks for one; fixed OAuth return address).
 - Apple Developer Program ($99/yr): Sign in with Apple, background delivery, TestFlight.
 - Done 13 Nov 2026: Xcode 27.2; Python 3.13 (via uv) for the project's .venv.
+
+
+## Garmin Connect sign-in (built 2 Dec 2026)
+
+Kova Labs was approved for the Garmin Connect Developer Program (Starter access) on 2 Dec 2026. The connector is
+`backend/connectors/garmin.py`; the backend side is `Backend.garmin_start / garmin_finish / garmin_receive /
+push_work / keep_tokens_alive`; the app's button is `SignInConnectButton` in `ConnectionsView.swift`.
+
+- **Sign-in:** OAuth 2.0 with PKCE. The app asks `POST /v1/connections/garmin/authorize` for the address, opens it in
+  a sign-in sheet, and Garmin returns the rider to `https://kovalabs.ca/garmin/callback`, which finishes on the
+  server and sends them to `rohv://garmin?ok=…`. The client secret is only on the server (Fly secrets
+  `RIDE_GARMIN_CLIENT_ID`, `RIDE_GARMIN_CLIENT_SECRET`).
+- **Rides:** Garmin pushes to `https://kovalabs.ca/garmin/push` (activity files, deregistrations, permission
+  changes; set in Garmin's endpoint tool). We answer at once, keep each item in `push_inbox`, then download the FIT
+  from the one-time link (24 hours) and ingest it. Only cycling activity types; only links on apis.garmin.com;
+  only from Garmin's address ranges with our client id. The push's device name is kept beside the file
+  (`<file>.meta.json`) for Garmin's attribution.
+- **No history on Starter:** rides from before connecting come from the Garmin history file. A ride already in from
+  the personal key or the history file isn't added twice.
+- **Disconnecting** in Rohv, or deleting the account, calls Garmin's DELETE registration and deletes the rides;
+  removing Rohv in Garmin Connect arrives as a deregistration and does the same.
+- **Tokens:** access tokens last a day, refresh tokens about three months; the poll loop renews any with under a month
+  left, so quiet riders stay connected.
+- **Permissions:** Garmin answered 403 on the permissions endpoint while the app was under review (2 Dec 2026), so a
+  sign-in never depends on it; `userPermissionsChange` pushes keep the state current.
+- **Attribution (Garmin's brand rules):** the merge keeps each source's device on the ride (`Ride.devices`);
+  `rideengine.sources.attribution()` names "Garmin Edge 840" (or "Garmin" when the model isn't known, as for the
+  personal key's files). It shows under the title on the ride card (so in every shared image), the ride page and
+  list rows; the collection header names the devices once; the rider card says its ratings are derived in part from
+  Garmin data; Efforts, You and the Coach end with "Insights derived in part from Garmin device-sourced data."

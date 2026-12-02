@@ -1,3 +1,4 @@
+import AuthenticationServices
 import SwiftUI
 
 /// One card per source: connect once, then rides arrive on their own.
@@ -106,7 +107,12 @@ struct ProviderCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: connection.provider == "garmin" ? .center : .firstTextBaseline) {
+                if connection.provider == "garmin" {   // Garmin's brand rules: the full app name and its tile
+                    Image("GarminConnect").resizable().frame(width: 30, height: 30)
+                        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .accessibilityHidden(true)
+                }
                 Text(connection.name).font(Theme.text(17, .semibold)).foregroundStyle(Theme.ink)
                 Spacer()
                 StateBadge(state: connection.availability == "available" ? connection.state : connection.availability)
@@ -123,12 +129,16 @@ struct ProviderCard: View {
                     if connected {
                         Text("\(connection.recordings) rides").font(Theme.mono(12)).foregroundStyle(Theme.inkMuted)
                         Spacer()
-                        Button("Sync now") { Task { await model.run("Couldn't sync \(connection.name)") { _ = try await APIClient().sync(connection.provider) } } }
-                            .buttonStyle(SecondaryButton())
+                        if connection.auth != "oauth2" {   // Garmin sign-in: rides are pushed, there's nothing to pull
+                            Button("Sync now") { Task { await model.run("Couldn't sync \(connection.name)") { _ = try await APIClient().sync(connection.provider) } } }
+                                .buttonStyle(SecondaryButton())
+                        }
                         Button("Disconnect", role: .destructive) { confirmDisconnect = true }
                             .buttonStyle(SecondaryButton(color: Theme.heart))
                     } else if connection.auth == "api_key" {
                         Button("Connect") { showKeySheet = true }.buttonStyle(PrimaryButton())
+                    } else if connection.auth == "oauth2" {
+                        SignInConnectButton(connection: connection)
                     }
                 }
                 .padding(.top, 4)
@@ -141,6 +151,41 @@ struct ProviderCard: View {
                 Task { await model.run("Couldn't disconnect \(connection.name)") { try await APIClient().disconnect(connection.provider) } }
             }
         }
+    }
+}
+
+/// Sign in with a provider (Garmin Connect, 2 Dec 2026): the server makes the sign-in address, the rider approves on
+/// the provider's own site in a sign-in sheet, and the server sends them back to rohv://, which closes the sheet.
+struct SignInConnectButton: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.webAuthenticationSession) private var webAuthenticationSession
+    let connection: Connection
+    @State private var working = false
+
+    struct Refused: LocalizedError { let errorDescription: String? }
+
+    var body: some View {
+        Button(working ? "Connecting…" : "Connect \(connection.name)") {
+            Task {
+                working = true
+                await model.run("Couldn't connect \(connection.name)") {
+                    let url = try await APIClient().authorizeURL(connection.provider)
+                    let back: URL
+                    do {
+                        back = try await webAuthenticationSession.authenticate(using: url, callbackURLScheme: "rohv")
+                    } catch let e as ASWebAuthenticationSessionError where e.code == .canceledLogin {
+                        return   // closed the sheet: nothing to say
+                    }
+                    let items = URLComponents(url: back, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                    if items.first(where: { $0.name == "ok" })?.value != "1" {
+                        throw Refused(errorDescription: items.first(where: { $0.name == "message" })?.value)
+                    }
+                }
+                working = false
+            }
+        }
+        .buttonStyle(PrimaryButton())
+        .disabled(working)
     }
 }
 

@@ -140,6 +140,9 @@ struct RideSummary: Decodable, Identifiable {
     let rideId: String
     let summary: Summary
     let sources: [String]
+    /// "Garmin Edge 840" (or "Garmin") when Garmin's data is in the ride, shown beside its title wherever the ride
+    /// appears: Garmin's brand rules. nil for rides without Garmin data.
+    let attribution: String?
     let provenance: [String: String]
     let use: [String: UsePolicy]
     /// Why the server would leave this ride out of lists ("false_start", "empty"), or nil.
@@ -1901,6 +1904,14 @@ struct APIClient {
 
     func sync(_ provider: String) async throws -> SyncResult {
         try Self.decoder.decode(SyncResult.self, from: await send(request("POST", "v1/connections/\(provider)/sync")))
+    }
+
+    /// Where to send the rider to approve Rohv on a provider's own site (Garmin Connect).
+    func authorizeURL(_ provider: String) async throws -> URL {
+        let obj = try JSONSerialization.jsonObject(
+            with: await send(request("POST", "v1/connections/\(provider)/authorize"))) as? [String: Any]
+        guard let s = obj?["url"] as? String, let url = URL(string: s) else { throw URLError(.badServerResponse) }
+        return url
     }
 
     func disconnect(_ provider: String) async throws {

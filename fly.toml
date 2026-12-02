@@ -7,6 +7,8 @@ primary_region = "yyz"
 
 [env]
   RIDE_DATA_DIR = "/app/data/backend"
+  # Garmin sign-in sends riders back to <this>/garmin/callback (registered with Garmin).
+  RIDE_PUBLIC_BASE_URL = "https://kovalabs.ca"
   PORT = "8080"
 
 [[mounts]]

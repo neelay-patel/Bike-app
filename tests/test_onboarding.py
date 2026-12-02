@@ -161,7 +161,15 @@ def test_the_website_pages_answer(be, monkeypatch):
                         ("/privacy", "Garmin Connect")]:
         r = c.get(path)
         assert r.status_code == 200 and words in r.text, path
-    assert "never used to train AI" in c.get("/privacy").text
+    privacy = c.get("/privacy").text
+    assert "never used to train, evaluate or improve AI models" in privacy
+    # what Garmin's developer programme asks a privacy policy to say
+    assert "AI transparency" in privacy and "withdraw" in privacy and "Export it" in privacy
+    icon = c.get("/rohv.png")
+    assert icon.status_code == 200 and icon.headers["content-type"] == "image/png" and icon.content[:4] == b"\x89PNG"
+    # link checkers (Garmin's portal) ask with HEAD first
+    for path in ("/rohv.png", "/privacy", "/", "/terms", "/support"):
+        assert c.head(path).status_code == 200, path
     font = c.get("/fonts/IBMPlexSans-SemiBold.ttf")
     assert font.status_code == 200 and font.headers["content-type"] == "font/ttf"
     assert c.get("/fonts/..%2Fapp.py").status_code == 404 and c.get("/fonts/nope.ttf").status_code == 404

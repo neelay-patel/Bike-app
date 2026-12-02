@@ -16,11 +16,16 @@ LABELS = [("distance", "Distance"), ("climbing", "Climbing"), ("speed", "Speed")
 
 def rider_card(ratings: dict, avatar: dict | None, name: str = "Rider", badges_earned: int = 0,
                badges_total: int = 0, year: int | None = None, fonts: str = "google",
-               background: str = "#FFFFFF") -> str:
+               background: str = "#FFFFFF", garmin: str | None = None) -> str:
+    """garmin: the Garmin devices behind the ratings ("Garmin Edge 840"), named on the card so every shared image
+    of it says so (Garmin's brand rules for derived data); None when no ride has Garmin data."""
     t = _tokens()
     c, f = t["color"], t["font"]
     year = year or date.today().year
     r = ratings["ratings"]
+    by = (f'<div style="position:absolute;right:14px;top:14px;text-align:right;font-family:\'{f["label"]}\',monospace;'
+          f'font-size:10px;line-height:1.35;letter-spacing:0.1em;color:#E3E8F7">DERIVED IN PART FROM<br>'
+          f'{html.escape(garmin.upper())} DATA</div>') if garmin else ""
     dots = (f'<pattern id="riderdots" width="9" height="9" patternUnits="userSpaceOnUse">'
             f'<circle cx="4.5" cy="4.5" r="1.1" fill="{c["cobaltLine"]}"/></pattern>')
     rows = "".join(
@@ -54,6 +59,7 @@ def rider_card(ratings: dict, avatar: dict | None, name: str = "Rider", badges_e
 <rect width="336" height="300" fill="url(#riderdots)"/></svg>
 <div style="position:absolute;right:-6px;bottom:-40px;width:280px;height:280px;border-radius:50%;background:{disc}"></div>
 <div style="position:absolute;right:-14px;bottom:-6px">{portrait}</div>
+{by}
 <div style="position:absolute;left:16px;top:14px;color:#FFFFFF">
 <div style="font-family:'{f['label']}',monospace;font-size:11px;letter-spacing:0.14em;color:#E3E8F7">OVERALL</div>
 <div style="font-family:'{f['hero']}',monospace;font-size:78px;font-weight:900;line-height:1">{ratings['overall']}</div>

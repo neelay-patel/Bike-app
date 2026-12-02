@@ -62,6 +62,7 @@ struct RidesView: View {
                             .padding(.vertical, 24)
                     }
                     // Your collection lives in You now, folded under the rider card (27 Nov 2026).
+                    GarminDerivedNote().padding(.top, 6)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 16)
@@ -203,8 +204,13 @@ struct RideRow: View {
             }
             .frame(width: 96, alignment: .leading)
             VStack(alignment: .leading, spacing: 3) {
-                Text(ride.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))
-                    .font(Theme.text(16, .semibold))
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(ride.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))
+                        .font(Theme.text(16, .semibold))
+                    if let by = ride.attribution {   // Garmin's brand rules: beside the title
+                        Text(by).font(Theme.mono(11)).foregroundStyle(Theme.label).lineLimit(1)
+                    }
+                }
                 details
                 if let top = ride.notes?.first {
                     Label {
@@ -271,7 +277,7 @@ struct RideDetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                MonoLabel("\(ride.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())) · \(Format.sourceList(ride.sources))")
+                MonoLabel("\(ride.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())) · \(Format.sourceList(ride.sources, garmin: ride.attribution))")
                     .padding(.horizontal, 4)
 
                 // The collectible card first: it's the ride's story, and what gets shared.
@@ -630,8 +636,9 @@ enum Format {
             : "The last \(mins) min\(km) are from the \(sourceName(a.source)): \(other) had stopped."
     }
 
-    static func sourceList(_ sources: [String]) -> String {
-        sources.map(sourceName).joined(separator: " + ")
+    /// "Garmin Edge 840 + Apple Watch": the ride's sources, Garmin by its device model when known (brand rules).
+    static func sourceList(_ sources: [String], garmin: String? = nil) -> String {
+        sources.map { $0 == "garmin" ? (garmin ?? "Garmin") : sourceName($0) }.joined(separator: " + ")
     }
 
     /// "Route, elevation, climbing · Garmin", one chip per source.
@@ -652,6 +659,34 @@ enum Format {
         return order.map { name in
             let list = bySource[name]!.joined(separator: ", ")
             return list.prefix(1).uppercased() + list.dropFirst() + " · " + name
+        }
+    }
+}
+
+
+/// Garmin's brand rules (CLAUDE.md): every view of Garmin's data names "Garmin [device model]" beside its title, and
+/// anything worked out partly from it (totals, bests, fitness, the coach) says so in a header or footer.
+extension AppModel {
+    /// The Garmin devices behind your rides, most rides first ("Garmin Edge 840"), or [] without Garmin data.
+    var garminDevices: [String] {
+        var count: [String: Int] = [:]
+        for r in rides { if let a = r.attribution { count[a, default: 0] += 1 } }
+        let named = count.keys.filter { $0 != "Garmin" }
+        return (named.isEmpty ? Array(count.keys) : named).sorted { count[$0]! > count[$1]! }
+    }
+}
+
+/// "Insights derived in part from Garmin device-sourced data.", the wording Garmin's brand guide gives, at the foot of
+/// a screen whose numbers or words come partly from Garmin rides. Nothing when no ride has Garmin data.
+struct GarminDerivedNote: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        if !model.garminDevices.isEmpty {
+            Text("Insights derived in part from Garmin device-sourced data.")
+                .font(Theme.mono(11)).foregroundStyle(Theme.label)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 4)
         }
     }
 }

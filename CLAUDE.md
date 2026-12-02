@@ -66,7 +66,11 @@ rider's words, progress read from normal riding, an AI coach that explains while
 - Python 3.11+, standard library only for the engine. pytest for tests.
 - Request only the data a ride needs from every provider, keep the original files, and delete a provider's data when
   the rider disconnects it.
-- Garmin's personal API key is for Neelay's own account only; other riders connect through the Starter tier.
+- Garmin's personal API key is for Neelay's own account only; other riders sign in with Garmin (Connect Developer
+  Program, Starter access, approved 2 Dec 2026: `backend/connectors/garmin.py`, push only, no history). Garmin's
+  documents are confidential: they stay in `data/garmin-docs/`, never committed or quoted in public pages. Garmin's
+  brand rules: wherever Garmin data shows (ride views, cards, shared images, insights built from it), say
+  "Garmin [device model]" near the title, or "Garmin" when the model isn't known.
 - Throwaway test servers run on a **copy** of `data/backend/`, never the real one. Before deleting rides in a copy,
   rewrite its relative `raw_path`s, or the real raw files get deleted.
 - **The real data lives on Fly.io since 23 Nov 2026** (`kova-backend`, Toronto, disk `kova_data` at `/app/data`).

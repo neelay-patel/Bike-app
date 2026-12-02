@@ -202,10 +202,16 @@ def merge(group_: list[Recording]) -> Ride:
                     provenance[f"total:{key}"] = rec.source
             break
 
+    # Each source's device, the base recording's first, else the first that names one.
+    devices: dict = {}
+    for r in [base] + [r for r in group_ if r is not base]:
+        if r.device and not devices.get(r.source):
+            devices[r.source] = r.device
+
     return Ride(start=samples[0].t, end=samples[-1].t, sport=base.sport,
                 indoor=all(r.indoor for r in group_), samples=samples, totals=totals,
                 provenance=provenance, recordings=[r.origin for r in group_], excluded=excluded, added=added,
-                workout=next((dict(r.workout) for r in group_ if r.workout), {}))
+                workout=next((dict(r.workout) for r in group_ if r.workout), {}), devices=devices)
 
 
 def _riding_samples(rec: Recording) -> list[Sample]:

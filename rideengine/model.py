@@ -84,6 +84,9 @@ class Ride:
     added: list = field(default_factory=list)
     # The workout the rider followed on one of the devices (Recording.workout), or {}.
     workout: dict = field(default_factory=dict)
+    # Each source's device as its recording named it, {"garmin": "Garmin Edge 840", "apple_watch": ...}: what
+    # sources.attribution() names under the ride's title (Garmin's brand rules).
+    devices: dict = field(default_factory=dict)
 
     def to_json(self) -> str:
         return json.dumps(asdict(self))

@@ -65,6 +65,7 @@ struct YouView: View {
                             .font(Theme.text(15)).foregroundStyle(Theme.inkMuted)
                             .padding(.vertical, 24)
                     }
+                    GarminDerivedNote().padding(.top, 6)
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 24)

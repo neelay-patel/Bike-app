@@ -289,6 +289,31 @@ CREATE TABLE IF NOT EXISTS plan_changes (
     at            REAL NOT NULL,
     seen          INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS oauth_states (       -- a sign-in with a provider in progress (10 minutes)
+    state         TEXT PRIMARY KEY,
+    user_id       INTEGER NOT NULL REFERENCES users(id),
+    provider      TEXT NOT NULL,
+    verifier      BLOB NOT NULL,        -- PKCE code verifier, encrypted (crypto.Vault)
+    created_at    REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS provider_accounts (  -- whose account a provider's push is about (Garmin's user id)
+    provider      TEXT NOT NULL,
+    account_id    TEXT NOT NULL,
+    user_id       INTEGER NOT NULL REFERENCES users(id),
+    created_at    REAL NOT NULL,
+    PRIMARY KEY (provider, account_id)
+);
+CREATE TABLE IF NOT EXISTS push_inbox (         -- a provider's push, kept until handled (answer first, work after)
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id       INTEGER NOT NULL REFERENCES users(id),
+    provider      TEXT NOT NULL,
+    kind          TEXT NOT NULL,        -- activityFiles | deregistrations | userPermissionsChange
+    body          TEXT NOT NULL,        -- the one item, as JSON
+    received_at   REAL NOT NULL,
+    tries         INTEGER NOT NULL DEFAULT 0,
+    done_at       REAL,
+    result        TEXT
+);
 """
 
 # Columns added after the first release of a table: (table, column, definition).

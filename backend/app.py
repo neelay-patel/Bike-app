@@ -6,6 +6,7 @@ Apple replaces this with the iPhone app).
 """
 from __future__ import annotations
 
+import json
 import logging
 import re
 from typing import Optional
@@ -102,29 +103,29 @@ def create_app(backend: Optional[Backend] = None) -> FastAPI:
         """How adding the Garmin history file is going: state (none, adding, done, failed) and counts."""
         return be.imports.get(uid) or {"state": "none"}
 
-    @app.get("/privacy", response_class=HTMLResponse)
+    @app.api_route("/privacy", response_class=HTMLResponse, methods=["GET", "HEAD"])
     def privacy():
         """Rohv's privacy policy, in plain words (the App Store and TestFlight link here)."""
         from .privacy import page
         return HTMLResponse(page())
 
     # --- Kova Labs' website (1 Dec 2026): kovalabs.ca points here (backend/site.py) -----------------------------
-    @app.get("/", response_class=HTMLResponse)
+    @app.api_route("/", response_class=HTMLResponse, methods=["GET", "HEAD"])
     def home():
         from .site import home as page
         return HTMLResponse(page())
 
-    @app.get("/terms", response_class=HTMLResponse)
+    @app.api_route("/terms", response_class=HTMLResponse, methods=["GET", "HEAD"])
     def terms():
         from .site import terms as page
         return HTMLResponse(page())
 
-    @app.get("/support", response_class=HTMLResponse)
+    @app.api_route("/support", response_class=HTMLResponse, methods=["GET", "HEAD"])
     def support():
         from .site import support as page
         return HTMLResponse(page())
 
-    @app.get("/fonts/{name}")
+    @app.api_route("/fonts/{name}", methods=["GET", "HEAD"])
     def site_font(name: str):
         """The site's own fonts (Plex Sans, Plex Mono, Instrument Serif; OFL), so it calls no one else."""
         import os
@@ -135,6 +136,51 @@ def create_app(backend: Optional[Backend] = None) -> FastAPI:
             data = f.read()
         kind = "font/ttf" if name.endswith(".ttf") else "text/plain; charset=utf-8"
         return Response(data, media_type=kind, headers={"Cache-Control": "public, max-age=604800"})
+
+    @app.api_route("/rohv.png", methods=["GET", "HEAD"])
+    def rohv_image():
+        """Rohv's icon at 300 px: the branding image Garmin shows when a rider signs in with Garmin."""
+        import os
+        path = os.path.join(os.path.dirname(__file__), "site_images", "rohv-300.png")
+        with open(path, "rb") as f:
+            return Response(f.read(), media_type="image/png", headers={"Cache-Control": "public, max-age=604800"})
+
+    # --- Garmin Connect (2 Dec 2026): sign in with Garmin, rides pushed (backend/connectors/garmin.py) -----
+    @app.post("/v1/connections/garmin/authorize")
+    def garmin_authorize(uid: int = Depends(user)):
+        """Where the app sends the rider to approve Rohv on Garmin's site (opened in a sign-in sheet)."""
+        return {"url": be.garmin_start(uid), "callback_scheme": "rohv"}
+
+    @app.get("/garmin/callback")
+    def garmin_callback(state: str = "", code: Optional[str] = None, error: Optional[str] = None):
+        """Garmin sends the rider back here; the sign-in sheet closes on the rohv:// address."""
+        from urllib.parse import urlencode
+        from fastapi.responses import RedirectResponse
+        got = be.garmin_finish(state, code, error)
+        log.info("garmin sign-in: %s", "connected" if got["ok"] else got["message"])
+        return RedirectResponse("rohv://garmin?" + urlencode({"ok": int(got["ok"]), "message": got["message"]}),
+                                status_code=302)
+
+    @app.post("/garmin/push")
+    async def garmin_push(request: Request, background: BackgroundTasks):
+        """Garmin's pushes: new activity files, disconnects, permission changes. Answered at once (Garmin
+        waits 30 s at most); the downloads happen after the answer."""
+        raw = await request.body()
+        if len(raw) > 2 * 1024 * 1024:
+            raise HTTPException(413, "Too large")
+        try:
+            body = json.loads(raw or b"{}")
+        except ValueError:
+            raise HTTPException(400, "Not JSON")
+        ip = request.headers.get("fly-client-ip") or (request.client.host if request.client else None)
+        try:
+            kept = be.garmin_receive(body, request.headers.get("garmin-client-id"), ip)
+        except PermissionError:
+            log.warning("garmin push refused from %s", ip)
+            raise HTTPException(403, "Forbidden")
+        if kept:
+            background.add_task(be.push_work)
+        return {"kept": kept}
 
     @app.get("/v1/connections")
     def connections(uid: int = Depends(user)):
