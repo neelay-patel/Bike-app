@@ -105,8 +105,36 @@ def create_app(backend: Optional[Backend] = None) -> FastAPI:
     @app.get("/privacy", response_class=HTMLResponse)
     def privacy():
         """Rohv's privacy policy, in plain words (the App Store and TestFlight link here)."""
-        from .privacy import PAGE
-        return HTMLResponse(PAGE)
+        from .privacy import page
+        return HTMLResponse(page())
+
+    # --- Kova Labs' website (1 Dec 2026): kovalabs.ca points here (backend/site.py) -----------------------------
+    @app.get("/", response_class=HTMLResponse)
+    def home():
+        from .site import home as page
+        return HTMLResponse(page())
+
+    @app.get("/terms", response_class=HTMLResponse)
+    def terms():
+        from .site import terms as page
+        return HTMLResponse(page())
+
+    @app.get("/support", response_class=HTMLResponse)
+    def support():
+        from .site import support as page
+        return HTMLResponse(page())
+
+    @app.get("/fonts/{name}")
+    def site_font(name: str):
+        """The site's own fonts (Plex Sans, Plex Mono, Instrument Serif; OFL), so it calls no one else."""
+        import os
+        from .site import FONT_DIR, FONT_FILES
+        if name not in FONT_FILES:
+            raise HTTPException(404)
+        with open(os.path.join(FONT_DIR, name), "rb") as f:
+            data = f.read()
+        kind = "font/ttf" if name.endswith(".ttf") else "text/plain; charset=utf-8"
+        return Response(data, media_type=kind, headers={"Cache-Control": "public, max-age=604800"})
 
     @app.get("/v1/connections")
     def connections(uid: int = Depends(user)):

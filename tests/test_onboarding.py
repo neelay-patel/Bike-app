@@ -149,3 +149,19 @@ def test_garmins_personal_key_is_offered_to_the_developer_only(be):
 def test_the_privacy_page_says_what_is_kept(be):
     page = client(be).get("/privacy").text
     assert "Sign in with Apple" in page and "Delete account" in page and "never sold" in page
+
+
+def test_the_website_pages_answer(be, monkeypatch):
+    monkeypatch.setenv("RIDE_CONTACT_EMAIL", "help@example.com")
+    c = client(be)
+    home = c.get("/")
+    assert home.status_code == 200 and "Kova Labs" in home.text and "rohv" in home.text
+    assert "mailto:help@example.com" in home.text
+    for path, words in [("/terms", "not medical advice"), ("/support", "Delete my account"),
+                        ("/privacy", "Garmin Connect")]:
+        r = c.get(path)
+        assert r.status_code == 200 and words in r.text, path
+    assert "never used to train AI" in c.get("/privacy").text
+    font = c.get("/fonts/IBMPlexSans-SemiBold.ttf")
+    assert font.status_code == 200 and font.headers["content-type"] == "font/ttf"
+    assert c.get("/fonts/..%2Fapp.py").status_code == 404 and c.get("/fonts/nope.ttf").status_code == 404
