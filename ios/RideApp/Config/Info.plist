@@ -15,8 +15,16 @@
 		<string>IBMPlexMono-Medium.ttf</string>
 		<string>Doto-Black.ttf</string>
 	</array>
+	<!-- Required because the app links Health and WorkoutKit (App Store Connect refused the upload without it,
+	     2 Dec 2026). Rohv itself writes nothing to Health. -->
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>Rohv never writes to Apple Health. If you choose to send a planned session to your Apple Watch, it goes to the Workout app there, and the ride you record is saved to Health by Apple's Workout app.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Rohv connects to your development server on this network to send and show your rides.</string>
+	<string>Rohv can reach a Rohv server on your own network, if one is set up, to send and show your rides.</string>
+	<!-- Export compliance: Rohv only uses the encryption built into iOS (HTTPS), so testers and the App Store
+	     aren't asked about it for every build. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<!-- Dev only: lets the app reach the backend on the Mac over plain http (.local / LAN). -->

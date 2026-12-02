@@ -104,6 +104,16 @@ rate reserve, which needs Apple Health's resting heart rate and ten rides with h
 - **A rough range from the first ride,** labelled as rough, rather than waiting for ten. Max heart rate from rides is
   only as high as the hardest efforts, so a new rider's range starts low; the drift check helps correct it.
 
+**An in-app switch for the AI coach** (backlog, 2 Dec 2026; part of step 5, before Maya or any other rider
+connects). Today the coach is turned on per rider from the server (`python -m backend ai --user N on|off`,
+`users.ai_personal`), and the privacy page's "AI transparency" section says riders withdraw by emailing us. Garmin's
+developer programme asks for explicit consent with an easy way to withdraw it. Build:
+- **Asking first:** before the coach is on, the app says what it receives (a summary of riding, plan, goal and
+  recovery; never GPS tracks, places or original files) and that it's Anthropic's Claude; the rider says yes.
+- **A switch** in Settings (and on the Coach tab when it's off) that turns it off at once; nothing more is sent.
+- **The server records the consent** (when, which wording), and the coach checks it on every call.
+- **Then update `backend/privacy.py`:** withdraw in the app, not by email.
+
 ## Next steps in detail (21 Nov 2026)
 1. **Reinstall the app by 30 Nov 2026** (free Personal Team, 7-day profile; renewed 23 Nov). Neelay is considering
    the paid Apple Developer Program (individual): one-year builds, TestFlight, then Sign in with Apple in place of

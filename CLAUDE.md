@@ -146,7 +146,8 @@ phone's profile now lasts a year, to 1 Dec 2027; no more weekly reinstall.)
 3. **A coach reviews `docs/training-science.md`** (each reference checked): Neelay arranges it.
 4. **Garmin integration**: workouts to the Edge, Courses API for routes.
 5. **Other riders and TestFlight** (`docs/hosting.md`) once Apple sorts out the developer account: Sign in with
-   Apple, delete account, Garmin Starter tier, privacy policy, Rohv trademark check.
+   Apple, delete account, Garmin Starter tier, privacy policy, Rohv trademark check, and an in-app AI coach switch
+   with consent before Maya or anyone else connects (backlog: `docs/roadmap.md`).
 6. **A fun engagement model**, then bring prizes back (`PrizeShelf` in `YouView.swift` is kept). Idea from Neelay's
    son: "meta" (most effective tactic available) for the one thing to work on next.
 Later: routes (scenery, better starts, people to ride with; `docs/routes.md`); more sources (Wahoo, Whoop, Oura,

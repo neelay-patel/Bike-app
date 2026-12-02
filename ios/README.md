@@ -55,3 +55,24 @@ has none) and background wake-ups, which need the iPhone.
 
 Simulator builds without signing can't use the Keychain, so the token won't save; Xcode's Run
 signs the app locally and it works.
+
+## TestFlight (first build 0.1 (1) uploaded 2 Dec 2026)
+
+App Store Connect app **Rohv**, bundle id `com.neelaypatel.rideapp`, SKU `rohv`, team 535NY4Z9DP.
+
+1. Raise `CURRENT_PROJECT_VERSION` (the build number) in the project for every upload; `MARKETING_VERSION` (0.1)
+   only for a new version. App Store Connect refuses a build number it has seen.
+2. Archive, then sign for the App Store and upload (outside the sandbox, so xcodebuild sees Xcode's account):
+   ```
+   A=~/Library/Developer/Xcode/Archives/$(date +%F)/Rohv-<version>-<build>.xcarchive
+   xcodebuild archive -project RideApp/RideApp.xcodeproj -scheme RideApp -configuration Release \
+     -destination 'generic/platform=iOS' -archivePath "$A" -allowProvisioningUpdates
+   xcodebuild -exportArchive -archivePath "$A" -exportOptionsPlist RideApp/Config/ExportOptions-TestFlight.plist \
+     -exportPath /tmp/rohv-export -allowProvisioningUpdates
+   ```
+3. Apple processes it (15-30 min, an email says when); it then shows under TestFlight for internal testers.
+
+What uploads need, all in place: `RideApp/PrivacyInfo.xcprivacy` (no tracking; UserDefaults reason CA92.1; data
+collected for the app's function only), `ITSAppUsesNonExemptEncryption` = NO (HTTPS only), and a
+`NSHealthUpdateUsageDescription` (required because the app links Health and WorkoutKit, though Rohv writes nothing
+to Health). Keep the manifest true to https://kovalabs.ca/privacy.
