@@ -202,9 +202,12 @@ struct AboutRohvView: View {
                     row("Stronger", "More power when it counts.")
                     climb
                 }
-                Text("Made by Kova Labs in Toronto.")
-                    .font(Theme.text(13)).foregroundStyle(Theme.inkMuted)
-                    .padding(.top, 6)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Made by Kova Labs in Toronto.")
+                        .font(Theme.text(13)).foregroundStyle(Theme.inkMuted)
+                    MonoLabel(AppVersion.text)
+                }
+                .padding(.top, 6)
             }
             .padding(.horizontal, 20).padding(.bottom, 32)
         }
@@ -237,6 +240,21 @@ struct AboutRohvView: View {
         .padding(.horizontal, 16).padding(.vertical, 12)
         .background(Theme.panel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// "Version 0.1 (2)": the version and the build number (CURRENT_PROJECT_VERSION, raised for every TestFlight upload),
+/// so a tester can say which build they have. Shown in Settings and About Rohv.
+enum AppVersion {
+    static var text: String {
+        let info = Bundle.main.infoDictionary ?? [:]
+        let version = info["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info["CFBundleVersion"] as? String ?? "?"
+        #if DEBUG
+        return "Version \(version) (\(build)) · debug"
+        #else
+        return "Version \(version) (\(build))"
+        #endif
     }
 }
 

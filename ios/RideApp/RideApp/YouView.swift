@@ -6,7 +6,6 @@ import SwiftUI
 /// Everything comes from the server's rules (rideengine/analysis/headline.py, records.py), not an AI model.
 struct YouView: View {
     @EnvironmentObject var model: AppModel
-    @State private var showSources = false
 
     var body: some View {
         NavigationStack {
@@ -16,15 +15,17 @@ struct YouView: View {
                     if model.you?.updating == true {
                         MonoLabel("Working in new rides…", color: Theme.cobalt).padding(.horizontal, 4)
                     }
-                    // Sources sit behind the gear (27 Nov 2026): once connected you rarely need them.
+                    // Sources sit behind the gear (27 Nov 2026): once connected you rarely need them. One Settings
+                    // page, sources first, pushed rather than a sheet (2 Dec 2026): a back button and the edge swipe,
+                    // nothing to drag down near the top of the screen.
                     HStack {
                         StatusLine()
                         Spacer(minLength: 0)
-                        Button { showSources = true } label: {
+                        NavigationLink { SettingsView() } label: {
                             Image(systemName: "gearshape").font(.system(size: 20)).foregroundStyle(Theme.cobalt)
                                 .frame(width: 44, height: 44)
                         }
-                        .accessibilityLabel("Sources and settings")
+                        .accessibilityLabel("Settings")
                     }
 
                     // Your top-trumps card first: the fun bit about you.
@@ -73,7 +74,6 @@ struct YouView: View {
             .background(Theme.ground.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .refreshable { await model.refresh() }
-            .sheet(isPresented: $showSources) { ConnectionsView().presentationDragIndicator(.visible) }
         }
     }
 

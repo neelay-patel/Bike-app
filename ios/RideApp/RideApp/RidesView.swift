@@ -57,7 +57,7 @@ struct RidesView: View {
                         RideFeelCard(ride: latest)
                     }
                     if efforts.isEmpty && model.problem == nil && !model.isLoading {
-                        Text("No rides yet. Connect Apple Health or Garmin in You › Sources.")
+                        Text("No rides yet. Connect Apple Health or Garmin in You › Settings (the gear).")
                             .font(Theme.text(15)).foregroundStyle(Theme.inkMuted)
                             .padding(.vertical, 24)
                     }

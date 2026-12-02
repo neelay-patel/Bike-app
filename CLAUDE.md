@@ -43,7 +43,7 @@ rider's words, progress read from normal riding, an AI coach that explains while
   (`docs/insights.md`), `app.py` (HTTP API), `crypto.py`, `site.py` (Kova Labs' site at https://kovalabs.ca: home, terms, support; privacy in `privacy.py`; Garmin application: `docs/garmin-application.md`). Dev data in `data/backend/`. Rides' and recordings' JSON is stored compressed (`db.pack`/`unpack`); each
   ride also has a small `brief` the ride list reads (bump `service.BRIEF_VERSION` if `describe()` changes).
 - `ios/RideApp/`: the iPhone app (SwiftUI, iOS 17+, `com.neelaypatel.rideapp`). Tabs (27 Nov 2026): Efforts,
-  Coach (plan and the coach you can ask, `TrainView.swift`), You (collection; Sources behind the gear), Routes.
+  Coach (plan and the coach you can ask, `TrainView.swift`), You (collection; one Settings page behind the gear, sources first, with the version and build), Routes.
   Ride page profiles: `RideProfileView.swift` (GET /v1/rides/{id}/profile). Tab marks: `TabIcons.swift`. Fitness weeks of dots (You), the fitness card and "How was your ride?" (Efforts), recovery today (Coach): `FitnessView.swift`. `Rohv.swift` (mark, opening screen, About), `Theme.swift` (copies `design/tokens.json`; a test checks),
   `Motion.swift`. Setup: `ios/README.md`. App icon: `swift scripts/make_icon.swift <AppIcon.png>`.
 - `design/tokens.json` + `docs/design.md`: the look (direction D). `tests/`: synthetic tests always run; tests on

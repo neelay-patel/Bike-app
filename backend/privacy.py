@@ -83,7 +83,7 @@ fix anything else.</li>
 <li><b>Export it:</b> ask ({contact}) and we'll send you a copy of your data, including the original ride files, within
 30 days.</li>
 <li><b>Withdraw consent:</b> disconnect any source, turn the AI coach off, or delete your account, as below.</li>
-<li><b>Disconnect a source</b> (You › Sources) and everything it delivered is deleted. Disconnecting Garmin also removes
+<li><b>Disconnect a source</b> (You › Settings) and everything it delivered is deleted. Disconnecting Garmin also removes
 Rohv's access to your Garmin account; you can remove it from Garmin Connect's settings too.</li>
 <li><b>Delete account.</b> Settings › Your account › Delete my account deletes everything: rides, files, recovery data,
 goals, plans and the coach's notes. It can't be undone.</li>

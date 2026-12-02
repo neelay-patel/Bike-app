@@ -1,38 +1,20 @@
 import AuthenticationServices
 import SwiftUI
 
-/// One card per source: connect once, then rides arrive on their own.
-struct ConnectionsView: View {
+/// One card per source: connect once, then rides arrive on their own. The top of Settings (2 Dec 2026: one
+/// settings page from You's gear, was a Sources sheet with its own gear for a second Settings sheet).
+struct SourcesSection: View {
     @EnvironmentObject var model: AppModel
-    @State private var showSettings = false
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    // No big title (20 Nov 2026); the settings gear keeps its place on the right.
-                    HStack(alignment: .center) {
-                        MonoLabel("Where your rides come from")
-                        Spacer()
-                        Button { showSettings = true } label: {
-                            Image(systemName: "gearshape").font(.system(size: 20)).frame(width: 44, height: 44)
-                        }
-                        .accessibilityLabel("Settings")
-                    }
-                    .padding(.horizontal, 4)
-                    StatusLine()
-                    AppleHealthCard().arrive(0)
-                    MonoLabel("Accounts").padding(.horizontal, 4).padding(.top, 8)
-                    ForEach(Array(model.connections.filter { $0.auth != "device" }.enumerated()), id: \.element.id) { i, c in
-                        ProviderCard(connection: c).arrive(1 + i)
-                    }
-                }
-                .padding(.horizontal, 16).padding(.bottom, 24)
+        VStack(alignment: .leading, spacing: 12) {
+            MonoLabel("Where your rides come from").padding(.horizontal, 4)
+            StatusLine()
+            AppleHealthCard().arrive(0)
+            MonoLabel("Accounts").padding(.horizontal, 4).padding(.top, 8)
+            ForEach(Array(model.connections.filter { $0.auth != "device" }.enumerated()), id: \.element.id) { i, c in
+                ProviderCard(connection: c).arrive(1 + i)
             }
-            .background(Theme.ground.ignoresSafeArea())
-            .toolbar(.hidden, for: .navigationBar)
-            .refreshable { await model.refresh() }
-            .sheet(isPresented: $showSettings) { SettingsView().presentationDragIndicator(.visible) }
         }
     }
 }

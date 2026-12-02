@@ -116,6 +116,19 @@ developer programme asks for explicit consent with an easy way to withdraw it. B
 - **The server records the consent** (when, which wording), and the coach checks it on every call.
 - **Then update `backend/privacy.py`:** withdraw in the app, not by email.
 
+**Refine the coach's spend cap** (backlog, Neelay 2 Dec 2026; fine as is for testing). Today
+`coach.MONTH_LIMIT_USD` ($5 a rider a month, every AI call) and chat's $0.50 a day and $2 a week
+(`coach_chat.DAY_LIMIT_USD`, `WEEK_LIMIT_USD`) are checked before each call. At the cap, ride words fall back
+to the engine's own and a question gets one line ("You've used this month's coaching..."). Only day and week
+warn at 80%, and only as a line in the chat. Build:
+- **Usage you can see:** a small meter for the month (and the day and week while chatting) on the Coach tab
+  and in Settings › Your coach. Show it as a share of the allowance, never in dollars.
+- **Warnings before the limit:** at about 75% and 90% of the month, a line in the chat and on the Coach tab
+  saying what still works at the limit (the plan, Today, the numbers) and when it resets.
+- **A clear state at the limit:** the ask box says when it opens again, and ride pages say the words are
+  Rohv's own until the 1st, rather than looking like the AI just went quiet.
+- **Later, perhaps:** a total cap across all riders, and a way to raise one rider's allowance.
+
 ## Next steps in detail (21 Nov 2026)
 1. **Reinstall the app by 30 Nov 2026** (free Personal Team, 7-day profile; renewed 23 Nov). Neelay is considering
    the paid Apple Developer Program (individual): one-year builds, TestFlight, then Sign in with Apple in place of

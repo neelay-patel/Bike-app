@@ -2,7 +2,9 @@ import AuthenticationServices
 import MapKit
 import SwiftUI
 
-/// Home, and the dev login: the backend's address and the token from `python -m backend create-user`.
+/// One page from You's gear (2 Dec 2026): where your rides come from, home, the coach, the Watch, your account,
+/// About, and the dev login (the backend's address and a token from `python -m backend create-user`). Pushed onto
+/// You's navigation stack, so it has no stack of its own.
 struct SettingsView: View {
     @EnvironmentObject var model: AppModel
     @State private var server = ServerConfig.serverURL?.absoluteString ?? ""
@@ -17,15 +19,16 @@ struct SettingsView: View {
     @State private var appleLinked: Bool?
 
     var body: some View {
-        NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
-                        MonoLabel("You and the server")
                         Text("Settings").font(Theme.heading(44)).foregroundStyle(Theme.ink)
                     }
-                    .padding(.horizontal, 4).padding(.top, 8)
+                    .padding(.horizontal, 4)
 
+                    SourcesSection()
+
+                    MonoLabel("You and the coach").padding(.horizontal, 4).padding(.top, 12)
                     HomeSetting()
 
                     CoachOnOffCard()
@@ -98,6 +101,8 @@ struct SettingsView: View {
                             .font(Theme.text(13)).foregroundStyle(Theme.inkMuted)
                     }
                     .padding(.horizontal, 4).padding(.top, 16)
+                    // Which build this is, so a tester can say (2 Dec 2026).
+                    MonoLabel(AppVersion.text).padding(.horizontal, 4).padding(.top, 4)
                     if saved {
                         if let error = model.error {
                             Text(error).font(Theme.text(14)).foregroundStyle(Theme.heart)
@@ -110,17 +115,18 @@ struct SettingsView: View {
                 .padding(.horizontal, 16).padding(.bottom, 24)
             }
             .scrollDismissesKeyboard(.interactively)  // drag down to put the keyboard away
+            .refreshable { await model.refresh() }
             .task { appleLinked = (try? await APIClient().me())?.apple }
             .background(Theme.ground.ignoresSafeArea())
             .onTapGesture { editing = false }
-            .toolbar(.hidden, for: .navigationBar)
+            .toolbar(.visible, for: .navigationBar)
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
                     Button("Done") { editing = false }.font(Theme.text(16, .semibold))
                 }
             }
-        }
     }
 
     private func link(_ result: Result<ASAuthorization, Error>) async {

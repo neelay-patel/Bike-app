@@ -199,7 +199,7 @@ Export Your Data), then add the file in Rohv. Adding it again later only adds th
 </ul>
 
 <h2>Disconnecting a source</h2>
-<p>In Rohv, open You and tap the gear for your sources. Disconnecting one deletes everything it gave Rohv.</p>
+<p>In Rohv, open You and tap the gear: your sources are at the top of Settings. Disconnecting one deletes everything it gave Rohv.</p>
 
 <h2>Deleting your account</h2>
 <p>Settings › Your account › Delete my account. Your rides, their files, recovery data, goals, plans and the coach's notes
