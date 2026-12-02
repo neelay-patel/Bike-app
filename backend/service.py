@@ -66,6 +66,9 @@ class Backend:
         self.heights = None       # ground heights for tuned routes; None: elevation tiles (tests swap it)
         self.area_source = None   # (bbox, prefs) -> (Graph, stops, places) for generating loops (tests swap it)
         self.gravel_grid = None   # where the gravel is (rideengine/routes/gravelmap.py); None: from our map
+        from .auth_apple import AppleVerifier
+        self.apple = AppleVerifier(settings.apple_audience)   # Sign in with Apple (tests swap its keys)
+        self.imports: dict[int, dict] = {}   # a Garmin history file being added, per rider
 
     def connector(self, provider: str):
         if provider not in self.registry:
@@ -94,6 +97,79 @@ class Backend:
             row = self.db.execute("SELECT id FROM users WHERE token_hash = ?", (_hash(token),)).fetchone()
         return row["id"] if row else None
 
+    # --- Sign in with Apple and the account (30 Nov 2026) -----------------------------------------
+    def sign_in_apple(self, identity_token: str, name: Optional[str] = None,
+                      current: Optional[int] = None) -> tuple[int, str, bool]:
+        """The rider for a Sign in with Apple identity token, and a fresh login token: (user id, token, new).
+        A rider already signed in some other way (`current`, the developer's own account) is linked to their
+        Apple ID instead of getting a second account. `name`: Apple gives it only the first time."""
+        from .auth_apple import subject
+        sub = subject(self.apple, identity_token)
+        with self.lock:
+            row = self.db.execute("SELECT id FROM users WHERE apple_sub = ?", (sub,)).fetchone()
+            if row is None and current is not None:
+                self.db.execute("UPDATE users SET apple_sub = ? WHERE id = ? AND apple_sub IS NULL", (sub, current))
+                row = self.db.execute("SELECT id FROM users WHERE apple_sub = ?", (sub,)).fetchone()
+            new = row is None
+            if new:
+                uid = self.db.execute("INSERT INTO users (created_at, apple_sub) VALUES (?, ?)",
+                                      (db.now(), sub)).lastrowid
+            else:
+                uid = row["id"]
+        if new and name and name.strip():
+            self.update_me(uid, {"name": name.strip()[:40]})
+        return uid, self.new_token(uid), new
+
+    def delete_account(self, user_id: int) -> dict:
+        """Everything about a rider: every row in every table, their original files, then the account."""
+        removed = {}
+        with self.lock:
+            tables = [r["name"] for r in self.db.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name != 'users'")]
+            for t in tables:
+                cols = {c["name"] for c in self.db.execute(f"PRAGMA table_info({t})")}
+                if "user_id" in cols:
+                    n = self.db.execute(f"DELETE FROM {t} WHERE user_id = ?", (user_id,)).rowcount
+                    if n:
+                        removed[t] = n
+            self.db.execute("DELETE FROM users WHERE id = ?", (user_id,))
+        folder = os.path.join(self.settings.raw_dir, str(user_id))
+        if os.path.isdir(folder):
+            shutil.rmtree(folder)
+        self.imports.pop(user_id, None)
+        return removed
+
+    # --- a Garmin history file (Garmin's export of the rider's data) ------------------------------
+    def import_garmin_file(self, user_id: int, path: str) -> dict:
+        """Add every cycling ride in a Garmin export (or a single FIT) as recordings, then delete the
+        uploaded file (each ride's own FIT is kept, as with every source). Progress in self.imports."""
+        from .connectors.garmin_file import fit_files, is_cycling
+        st = self.imports[user_id] = {"state": "adding", "found": 0, "added": 0, "known": 0, "skipped": 0,
+                                      "failed": 0, "started_at": db.now()}
+        try:
+            for _name, blob in fit_files(path):
+                if not is_cycling(blob):
+                    st["skipped"] += 1
+                    continue
+                st["found"] += 1
+                eid = hashlib.sha256(blob).hexdigest()[:24]
+                if self.has_recording(user_id, "garmin_file", eid) or self.is_deleted(user_id, "garmin_file", eid):
+                    st["known"] += 1
+                    continue
+                try:
+                    self.ingest(user_id, "garmin_file", eid, "fit", blob)
+                    st["added"] += 1
+                except Exception:
+                    st["failed"] += 1
+            st["state"] = "done"
+        except Exception as exc:   # not a zip, a broken file...
+            st["state"], st["error"] = "failed", f"Couldn't read that file: {type(exc).__name__}"
+        finally:
+            if os.path.exists(path):
+                os.remove(path)
+        st["finished_at"] = db.now()
+        return st
+
     # --- connections ------------------------------------------------------------------------
     def connections(self, user_id: int) -> list[dict]:
         with self.lock:
@@ -104,6 +180,9 @@ class Backend:
         out = []
         for key, c in self.registry.items():
             i, row = c.info, rows.get(key)
+            # Garmin's personal key is the developer's own account only (Garmin's terms, 30 Nov 2026).
+            if key == "garmin_personal" and user_id != self.settings.owner_user_id and row is None:
+                continue
             if i.auth == "device":
                 state = "connected" if counts.get(key) else "not_connected"
             else:
@@ -119,6 +198,8 @@ class Backend:
         c = self.connector(provider)
         if c.info.status != "available" or c.info.auth == "device":
             raise ConnectorError(f"{c.info.name} can't be connected here")
+        if provider == "garmin_personal" and user_id != self.settings.owner_user_id:
+            raise ConnectorError("Garmin's personal key is for one person's own account. Garmin sign-in is coming.")
         secret = c.connect(credentials)
         with self.lock:
             self.db.execute(
@@ -571,9 +652,10 @@ class Backend:
     def me(self, user_id: int) -> dict:
         from rideengine.card.avatar import clean
         with self.lock:
-            row = self.db.execute("SELECT id, tz, display_name, avatar, ftp, brief_at, zone2 FROM users WHERE id = ?",
-                                  (user_id,)).fetchone()
+            row = self.db.execute("SELECT id, tz, display_name, avatar, ftp, brief_at, zone2, apple_sub FROM users "
+                                  "WHERE id = ?", (user_id,)).fetchone()
         return {"id": row["id"], "tz": row["tz"], "name": row["display_name"] or "Rider",
+                "apple": row["apple_sub"] is not None,   # signed in with Apple (or linked to it)
                 "avatar": clean(json.loads(row["avatar"])) if row["avatar"] else None, "ftp": row["ftp"],
                 "brief_at": row["brief_at"] or "%02d:%02d" % self.BRIEF_AT, "zone2": row["zone2"],
                 "ai": self.coach.allowed(user_id)}   # personal-use AI on: the coach you can ask is there
@@ -1529,7 +1611,7 @@ class Backend:
                 ses = next((s for s in (self._this_week(self.plan_view(user_id), c["today"]) or {}).get("sessions", [])
                             if s["title"] == day["title"] and s.get("status") != "done"), None)
                 title = f"{day['title']} today"
-                body = f"{td.short(ses)}. {td.WHY.get(ses['kind'], '')}" if ses else "Open Kova for today's session."
+                body = f"{td.short(ses)}. {td.WHY.get(ses['kind'], '')}" if ses else "Open Rohv for today's session."
             elif day:
                 title, body = "Rest day", "No riding today: rest is when the fitness is built."
             else:                       # a new week: its first session

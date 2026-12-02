@@ -6,7 +6,7 @@ Our own drawing style, not a copy of any existing card game's art.
 ## Avatar (`rideengine/card/avatar.py`)
 - Drawn in code as SVG from parts: skin (6), face (3), hair (5) and colour (6), beard (none, stubble, goatee, short,
   full) and moustache (none, moustache, handlebar) as two choices so any pair works, glasses (4), helmet / cap / none
-  and its colour, jersey and stripe colours (10 each), pattern (band, sash, hoops, plain). Your bike (16 Nov 2026): type (road, gravel, mountain, indoor trainer), frame colour (any kit colour, carbon or titanium), bar tape and details, tyres (black or tan walls). Drawn on the phone (`BikeArt.swift`) from real geometry in millimetres (frame angles, 700c wheels, chainrings and cogs by tooth count), so it stays sharp at full resolution: big in the Binder and the builder, and as the Rides tab icon (in colour when selected, an outline otherwise). Debug builds launched with `-renderBikes` write every type as PNGs to Documents/bikes.
+  and its colour, jersey and stripe colours (10 each), pattern (band, sash, hoops, plain). The bike builder was dropped on 30 Nov 2026.
   Specs saved before beard and moustache were split keep their look (`clean()`).
 - **Until a rider makes one**: the rider card shows a plain silhouette (never a default face), ride cards have no
   background figure, and the Binder shows "Make your avatar". The first Binder visit opens **four quick questions**
@@ -20,6 +20,16 @@ Our own drawing style, not a copy of any existing card game's art.
   (top 3, 150 to 2,500 m), Speed (best average on a 30 km+ outdoor ride, 18 to 35 km/h), Endurance (longest
   time riding, 1 to 6 h), Consistency (weeks with a ride out of the last 26). Overall is the average.
 - Rider type is the strongest rating: Rouleur, Climber, Flier, Diesel, Metronome. Neelay: Diesel, 80.
+
+## Avatar, refined (30 Nov 2026)
+Same flat, bold look, more people in it (mock: the canvas's "Seventh pass"). Ten hair styles (short, buzz, curly,
+afro, bob, long, ponytail, bun, braids, none): long hair falls over the shoulders, and every style shows where it
+would under a helmet or cap; braids are drawn as dots. Build: slim, medium or broad shoulders and neck. Earrings
+for anyone (studs or hoops, gold with a thin dark edge so they show on every skin). No male/female switch; lashes were tried and dropped. Brows
+sit higher with glasses and over shades, so nothing pokes out behind the frames. The builder draws each choice as
+your own avatar, pictures only (POST /v1/avatar/choices: one SVG sheet per part, `choices_svg`). Quick steps: skin,
+hair, build, details, helmet or cap, name. Saving the avatar redraws every ride card on screen (`avatarStamp`); the
+server always draws cards with the current avatar.
 
 ## Badges (24)
 Distance (50 to 200 km rides), Climbing (1,000 and 2,000 m days, an Everest month), Tally (1,000 to 10,000 km,

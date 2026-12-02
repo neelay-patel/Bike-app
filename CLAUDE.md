@@ -1,6 +1,7 @@
-# Kova (Bike-app): context for Claude Code
+# Rohv (Bike-app): context for Claude Code
 
-Neelay's cycling app, **Kova** (the repo, Xcode project and bundle id are still Bike-app/RideApp). Built for himself
+Neelay's cycling app, **Rohv** (Kova until 1 Dec 2026; the company is **Kova Labs**; the repo, Xcode project and
+bundle id are still Bike-app/RideApp). Built for himself
 first, hoping for wide adoption; not a business (yet). He rides gravel and road around Toronto (previously London),
 records every ride on a **Garmin Edge 840** and an **Apple Watch** (Cycling workout each time; iPhone on iOS 27), and
 rides indoors on a **Wahoo KICKR** (power via the Watch; Zwift via Garmin). No power meter on the bike. He works in a
@@ -10,7 +11,7 @@ More detail lives in `docs/`: **`docs/repo-map.md`** (every module in detail, wh
 (product decisions and why), and one doc per area (named below). Keep this file short; put detail there.
 
 ## The product idea
-Existing apps keep one recording per ride and give thin, boastful summaries. Kova:
+Existing apps keep one recording per ride and give thin, boastful summaries. Rohv:
 1. **Merges every device's data into one ride**, field by field (Garmin route + climbing, Watch heart rate + calories,
    KICKR power). `docs/data-sources.md`.
 2. **Tells the ride's story** in a beautiful, insight-led card. `docs/share-card.md`.
@@ -43,8 +44,8 @@ rider's words, progress read from normal riding, an AI coach that explains while
   ride also has a small `brief` the ride list reads (bump `service.BRIEF_VERSION` if `describe()` changes).
 - `ios/RideApp/`: the iPhone app (SwiftUI, iOS 17+, `com.neelaypatel.rideapp`). Tabs (27 Nov 2026): Efforts,
   Coach (plan and the coach you can ask, `TrainView.swift`), You (collection; Sources behind the gear), Routes.
-  Ride page profiles: `RideProfileView.swift` (GET /v1/rides/{id}/profile). Tab marks: `TabIcons.swift`. Fitness weeks of dots (You), the fitness card and "How was your ride?" (Efforts), recovery today (Coach): `FitnessView.swift`. `Kova.swift` (mark, opening screen, About), `Theme.swift` (copies `design/tokens.json`; a test checks),
-  `Motion.swift`. Setup: `ios/README.md`. App icon: `swift scripts/make_icon.swift <AppIcon.png> --no-ribbon`.
+  Ride page profiles: `RideProfileView.swift` (GET /v1/rides/{id}/profile). Tab marks: `TabIcons.swift`. Fitness weeks of dots (You), the fitness card and "How was your ride?" (Efforts), recovery today (Coach): `FitnessView.swift`. `Rohv.swift` (mark, opening screen, About), `Theme.swift` (copies `design/tokens.json`; a test checks),
+  `Motion.swift`. Setup: `ios/README.md`. App icon: `swift scripts/make_icon.swift <AppIcon.png>`.
 - `design/tokens.json` + `docs/design.md`: the look (direction D). `tests/`: synthetic tests always run; tests on
   Neelay's own files skip when `data/` is absent.
 
@@ -112,7 +113,9 @@ On Neelay's iPhone, all pushed to origin/main:
 - **Data:** Garmin (personal key), Apple Health (rides, recovery), KICKR power via the Watch, Zwift via Garmin. New
   rides arrive on their own: the server polls Garmin every 15 min; the app sends Watch rides and asks for a check
   each time it opens. The backend is hosted on Fly.io (Toronto) since 23 Nov, so rides arrive from anywhere.
-- **Kova:** name, "the climb" icon, opening screen (KOVA's letters rise in after the climb), About Kova.
+- **Rohv** (1 Dec, was Kova): name in lower-case Plex Sans, icon B7 (a road zigzagging up to a yellow summit, on
+  graphite), opening screen (the road draws, the summit lands, "rohv" rises), About Rohv. Trademark, domain and App
+  Store name not yet checked.
 - **Efforts:** new efforts lead as their full ride card, this month in one line, then the collection by month.
 - **Train** (replaced Plan, 21 Nov; the method `docs/train-method.md`, build steps 1-6 done 23 Nov): the plan
   follows the riding. A week is a set of jobs (punch, top end, hold, long, easy) any fitting ride can do, counted
@@ -128,7 +131,8 @@ On Neelay's iPhone, all pushed to origin/main:
 - **Routes:** check a GPX, tune it, the Route Generator (describe a ride, now with a climbing target), send to Edge.
 
 ## Next steps (Neelay's order, 24 Nov 2026; detail: `docs/roadmap.md`)
-Always: **reinstall the app by 30 Nov 2026** (free 7-day profile), and **live with Train**, adjusting from real use.
+Always: **live with Train**, adjusting from real use. (The paid Apple Developer Program is active since 30 Nov 2026: the
+phone's profile now lasts a year, to 1 Dec 2027; no more weekly reinstall.)
 1. **Heart rate and zone 2** (built 24 Nov; `docs/train-method.md` "Zone 2"): live with it, and check the range
    against the zone 2 on Neelay's Watch. Goal: keep up with the fast group by 1 May 2027.
 2. **A riding coach you can ask anything** (built 24 Nov, `backend/coach_chat.py`, `CoachView.swift`; mock-up
@@ -138,7 +142,7 @@ Always: **reinstall the app by 30 Nov 2026** (free 7-day profile), and **live wi
 3. **A coach reviews `docs/training-science.md`** (each reference checked): Neelay arranges it.
 4. **Garmin integration**: workouts to the Edge, Courses API for routes.
 5. **Other riders and TestFlight** (`docs/hosting.md`) once Apple sorts out the developer account: Sign in with
-   Apple, delete account, Garmin Starter tier, privacy policy, Kova trademark check.
+   Apple, delete account, Garmin Starter tier, privacy policy, Rohv trademark check.
 6. **A fun engagement model**, then bring prizes back (`PrizeShelf` in `YouView.swift` is kept). Idea from Neelay's
    son: "meta" (most effective tactic available) for the one thing to work on next.
 Later: routes (scenery, better starts, people to ride with; `docs/routes.md`); more sources (Wahoo, Whoop, Oura,

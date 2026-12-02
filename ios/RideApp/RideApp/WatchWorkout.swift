@@ -114,7 +114,7 @@ final class WatchSessions: ObservableObject {
 
     enum Outcome: Equatable { case sent(String), failed(String) }
 
-    /// Ask once (Apple's own prompt: "Allow Kova to send workouts to your Watch").
+    /// Ask once (Apple's own prompt: "Allow Rohv to send workouts to your Watch").
     private func authorized() async -> Bool {
         let s = WorkoutScheduler.shared
         switch await s.authorizationState {
@@ -144,7 +144,7 @@ final class WatchSessions: ObservableObject {
             return .failed("This session has no steps to send.")
         }
         guard await authorized() else {
-            return .failed("Kova isn't allowed to send workouts to your Watch. Turn it on in Settings › Kova.")
+            return .failed("Rohv isn't allowed to send workouts to your Watch. Turn it on in Settings › Rohv.")
         }
         // A session sent again replaces itself rather than appearing twice.
         for old in await WorkoutScheduler.shared.scheduledWorkouts where old.date == at {

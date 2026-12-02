@@ -47,8 +47,13 @@ final class CardRenderer: NSObject, ObservableObject, WKNavigationDelegate {
         webView.navigationDelegate = self
     }
 
-    func load(rideId: String) async {
-        await load { try await APIClient().cardHTML(rideId) }
+    /// The avatar stamp this card was drawn with: a newer one (the avatar changed) redraws it.
+    private var stamp = 0
+
+    func load(rideId: String, avatarStamp: Int = 0) async {
+        let force = avatarStamp != stamp
+        stamp = avatarStamp
+        await load(force: force) { try await APIClient().cardHTML(rideId) }
     }
 
     /// Load any server-drawn card page (ride card, rider card). `force` redraws one already shown.
@@ -173,9 +178,11 @@ struct RideCard: View {
     @ObservedObject var renderer: CardRenderer
     let rideId: String
     var entrance = false     // a new effort: a little spring and a sheen as it lands
+    @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        CardFrame(renderer: renderer, entrance: entrance).task(id: rideId) { await renderer.load(rideId: rideId) }
+        CardFrame(renderer: renderer, entrance: entrance)
+            .task(id: "\(rideId)#\(model.avatarStamp)") { await renderer.load(rideId: rideId, avatarStamp: model.avatarStamp) }
     }
 }
 

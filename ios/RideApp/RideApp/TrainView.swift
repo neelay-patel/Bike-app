@@ -62,7 +62,7 @@ struct TrainView: View {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text("Set a goal and your training appears here").font(Theme.text(16, .semibold))
                                     .foregroundStyle(Theme.ink)
-                                Text("Tell Kova what you want from your riding. Each day it shows the session that gets you there, or rest, and why.")
+                                Text("Tell Rohv what you want from your riding. Each day it shows the session that gets you there, or rest, and why.")
                                     .font(Theme.text(13)).foregroundStyle(Theme.inkMuted).fixedSize(horizontal: false, vertical: true)
                             }
                             .padding(16).frame(maxWidth: .infinity, alignment: .leading).surfaceCard(radius: 16)
@@ -1148,11 +1148,11 @@ private struct CountAsSheet: View {
                             }
                         }
                     } footer: {
-                        Text("Kova counts each ride as the session it fits best, by what it contained. Change it if it got it wrong.")
+                        Text("Rohv counts each ride as the session it fits best, by what it contained. Change it if it got it wrong.")
                     }
                     Section {
                         Button("Doesn't count as a session") { Task { await set(nil) } }
-                        Button("Let Kova decide") { Task { await automatic() } }
+                        Button("Let Rohv decide") { Task { await automatic() } }
                     }
                 } else {
                     ProgressView()

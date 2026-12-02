@@ -44,19 +44,36 @@ struct RideApp: App {
 
     /// The opening screen (Kova's mark and meaning) over the app while it loads, once per launch.
     @State private var opening = true
+    /// A new rider goes through onboarding first (30 Nov 2026); riders already signed in never see it.
+    @AppStorage(Onboarding.doneKey) private var onboarded = ServerConfig.token != nil
 
     var body: some Scene {
         WindowGroup {
             ZStack {
-                ContentView()
-                    .environmentObject(model)
-                    .environmentObject(health)
+                if onboarded {
+                    ContentView()
+                        .environmentObject(model)
+                        .environmentObject(health)
+                        .task { await health.resumeImportIfNeeded() }
+                        // Signed out by the server (signed in on another phone, account gone): back to the welcome.
+                        .onChange(of: model.problem) { _, p in
+                            if p == .signIn && ServerConfig.serverURL == ServerConfig.defaultServer {
+                                ServerConfig.token = nil
+                                onboarded = false
+                            }
+                        }
+                } else {
+                    OnboardingView { onboarded = true }
+                        .environmentObject(model)
+                        .environmentObject(health)
+                }
                 #if DEBUG
                 // Dev only: `-burstDemo` at launch shows the three bursts over the app, to look at them.
                 if ProcessInfo.processInfo.arguments.contains("-burstDemo") { BurstDemo() }
+                if ProcessInfo.processInfo.arguments.contains("-fitnessDemo") { FitnessCardDemo().zIndex(2) }
                 #endif
                 if opening {
-                    KovaOpening { opening = false }   // it fades itself out first, then goes
+                    RohvOpening { opening = false }   // it fades itself out first, then goes
                         .zIndex(1)
                 }
             }
@@ -82,6 +99,8 @@ final class AppModel: ObservableObject {
     @Published var today: TrainToday?
     /// Every effort's card (by year, holo for bests, gaps for missed weeks), the badges and the rider card's numbers.
     @Published var collection: CollectionSummary?
+    /// Goes up each time the avatar is saved: ride cards already drawn redraw with it (30 Nov 2026).
+    @Published var avatarStamp = 0
     /// The rides of an effort: the ride itself and any folded into it.
     private func parts(of rideId: String) -> Set<String> {
         Set(rides.filter { $0.rideId == rideId || $0.effort == rideId }.map(\.rideId)).union([rideId])
@@ -100,10 +119,6 @@ final class AppModel: ObservableObject {
     func prsSet(on rideId: String) -> [CollectionSummary.ClimbPR] {
         let p = parts(of: rideId)
         return (collection?.prs ?? []).filter { $0.kind == "pr" && p.contains($0.rideId) }
-    }
-    /// The rider's bike (from the avatar spec), remembered for the tab icon at launch.
-    @Published var bike = BikeSpec.saved {
-        didSet { if bike != oldValue { BikeSpec.saved = bike } }
     }
     /// What to tell the rider about the connection to the server, if anything (StatusLine shows it).
     @Published var problem: Problem?
@@ -156,7 +171,6 @@ final class AppModel: ObservableObject {
             async let g = try? api.currentGoal()
             async let pl = try? api.plan()
             async let td = try? api.trainToday()
-            async let me = try? api.me()
             async let col = try? api.collection()
             (connections, rides) = try await (c, r)
             you = await y
@@ -165,7 +179,6 @@ final class AppModel: ObservableObject {
             plan = (await pl) ?? nil
             today = await td
             if let col = await col { collection = col }
-            if let me = await me { bike = BikeSpec(avatar: me.avatar) }
             loadedAt = Date()
             problem = nil
         } catch {
@@ -223,12 +236,12 @@ enum Problem: Equatable {
     func text(loadedAt: Date?) -> String {
         switch self {
         case .setup:
-            return "Add your server and token in Settings (Sources, then the gear) to see your efforts."
+            return "Sign in to see your efforts."
         case .offline:
             let when = loadedAt.map { " Showing what loaded at \($0.formatted(date: .omitted, time: .shortened))." } ?? ""
-            return "Can't reach your server right now.\(when) New rides come in when you're back on your home Wi-Fi and the Mac is on."
+            return "Can't reach Rohv right now.\(when) New rides come in when you're back online."
         case .signIn:
-            return "The server didn't accept your token. Paste a new one in Settings (Sources, then the gear)."
+            return "You've been signed out (perhaps you signed in on another phone). Sign in again to carry on."
         case .server(let why):
             return "The server ran into a problem (\(why)). Pull down to try again."
         case .action(let what, let why):
@@ -309,8 +322,5 @@ struct ContentView: View {
             router.tab = 3
             Task { await RouteInbox.shared.add(url) }
         }
-        #if DEBUG
-        .onAppear { BikeArtRender.runIfAsked() }
-        #endif
     }
 }

@@ -2,13 +2,11 @@ import SwiftUI
 import WebKit
 
 /// The top of You: your rider card (top trumps: five ratings out of 99 from your last 12 months, the
-/// overall and your rider type), with Share, your avatar and your bike. Numbers from GET /v1/collection,
+/// overall and your rider type), with Share and your avatar. Numbers from GET /v1/collection,
 /// the card drawn by the server (GET /v1/rider-card).
 struct RiderCardSection: View {
     @EnvironmentObject var model: AppModel
     @State private var builder: BuilderMode?
-    @State private var showBike = false
-    @State private var editAfterBike = false
     @State private var shareImage: UIImage?
     @StateObject private var riderCard = CardRenderer()
 
@@ -26,7 +24,6 @@ struct RiderCardSection: View {
                 }
                 .disabled(!riderCard.isLoaded)
                 Button(hasAvatar ? "Edit avatar" : "Make avatar") { builder = hasAvatar ? .full : .quick }
-                Button { showBike = true } label: { Label("Your bike", systemImage: "bicycle") }
             }
             .buttonStyle(SecondaryButton())
             .lineLimit(1)
@@ -36,17 +33,6 @@ struct RiderCardSection: View {
         .task(id: model.collection?.rider.rides) { await load(force: riderCard.isLoaded) }
         .sheet(item: $builder, onDismiss: { Task { await model.refresh(); await load(force: true) } }) { mode in
             AvatarBuilder(quick: mode == .quick).environmentObject(model)
-        }
-        .sheet(isPresented: $showBike, onDismiss: {
-            if editAfterBike { editAfterBike = false; builder = .full }
-        }) {
-            VStack(spacing: 14) {
-                YourBike(spec: model.bike) { editAfterBike = true; showBike = false }
-                Button("Change your bike") { editAfterBike = true; showBike = false }.buttonStyle(PrimaryButton())
-            }
-                .padding(16)
-                .presentationDetents([.medium])
-                .presentationBackground(Theme.ground)
         }
         .sheet(isPresented: Binding(get: { shareImage != nil }, set: { if !$0 { shareImage = nil } })) {
             if let shareImage { ShareSheet(items: [shareImage]).presentationDetents([.medium, .large]) }
@@ -352,7 +338,7 @@ private struct MakeAvatarPrompt: View {
             Image(systemName: "person.crop.circle.badge.plus").font(.system(size: 30)).foregroundStyle(Theme.cobalt)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Make your avatar").font(Theme.text(16, .semibold)).foregroundStyle(Theme.ink)
-                Text("Five quick questions, your bike included. It goes on your rider card and behind your ride cards.")
+                Text("A few quick questions. It goes on your rider card and behind your ride cards.")
                     .font(Theme.text(13)).foregroundStyle(Theme.inkMuted).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
@@ -382,27 +368,22 @@ struct AvatarBuilder: View {
     @State private var saving = false
 
     private let order: [(key: String, label: String)] = [
-        ("skin", "Skin"), ("face", "Face"), ("hair", "Hair"), ("hair_color", "Hair colour"), ("beard", "Beard"),
-        ("moustache", "Moustache"), ("glasses", "Glasses"), ("headwear", "On your head"), ("helmet_color", "Helmet or cap colour"),
+        ("skin", "Skin"), ("build", "Build"), ("face", "Face"), ("hair", "Hair"), ("hair_color", "Hair colour"),
+        ("earrings", "Earrings"), ("beard", "Beard"), ("moustache", "Moustache"), ("glasses", "Glasses"),
+        ("headwear", "On your head"), ("helmet_color", "Helmet or cap colour"),
         ("jersey", "Jersey"), ("accent", "Jersey stripe"), ("pattern", "Jersey pattern"),
     ]
-    private let bikeOrder: [(key: String, label: String)] = [
-        ("bike", "Bike"), ("bike_color", "Frame"), ("bike_accent", "Bar tape and details"), ("tyres", "Tyres"),
-    ]
-    private var bike: BikeSpec { BikeSpec(avatar: spec) }
+    /// Parts shown as small drawings of you with each choice, not words (30 Nov 2026).
+    private let drawn: Set<String> = ["hair", "build", "headwear", "beard", "moustache", "glasses", "earrings"]
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    if quick && !showAll && steps[min(step, steps.count - 1)].keys.contains(where: { $0.0 == "bike" }) {
-                        bikePreview
-                    } else {
-                        SVGView(svg: svg)
-                            .frame(width: 200, height: 240)
-                            .frame(maxWidth: .infinity)
-                            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    }
+                    SVGView(svg: svg)
+                        .frame(width: 200, height: 240)
+                        .frame(maxWidth: .infinity)
+                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                     if quick && !showAll {
                         quickStep
                     } else {
@@ -411,9 +392,6 @@ struct AvatarBuilder: View {
                             .submitLabel(.done)
                         if let options {
                             ForEach(order, id: \.key) { item in row(item.key, item.label, options: options) }
-                            Text("Your bike").font(Theme.heading(28)).foregroundStyle(Theme.ink).padding(.top, 8)
-                            bikePreview
-                            ForEach(bikeOrder, id: \.key) { item in row(item.key, item.label, options: options) }
                         }
                     }
                     if let error { Text(error).font(Theme.text(13)).foregroundStyle(Theme.heart) }
@@ -439,20 +417,10 @@ struct AvatarBuilder: View {
     private var steps: [(title: String, keys: [(String, String)])] {
         [("What's your skin tone?", [("skin", "Skin")]),
          ("And your hair?", [("hair", "Style"), ("hair_color", "Colour")]),
-         ("Beard or moustache?", [("beard", "Beard"), ("moustache", "Moustache")]),
+         ("Your build?", [("build", "Shoulders")]),
+         ("Any details?", [("earrings", "Earrings"), ("beard", "Beard"), ("moustache", "Moustache")]),
          ("Helmet or cap?", [("headwear", "On your head"), ("helmet_color", "Colour")]),
-         ("What do you ride?", [("bike", "Bike"), ("bike_color", "Frame")]),
          ("What should your rider card say?", [])]
-    }
-
-    /// The bike, drawn on the phone as you pick (no server round trip).
-    private var bikePreview: some View {
-        BikeArt(spec: bike)
-            .frame(height: 210)
-            .padding(.horizontal, 14).padding(.vertical, 18)
-            .frame(maxWidth: .infinity)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .animation(.easeInOut(duration: 0.2), value: bike)
     }
 
     @ViewBuilder private var quickStep: some View {
@@ -475,14 +443,19 @@ struct AvatarBuilder: View {
                     Button("Done") { Task { await save() } }.buttonStyle(PrimaryButton()).disabled(saving)
                 }
             }
-            Button("More options: face, glasses, jersey, bike") { showAll = true }
+            Button("More options: face, glasses, jersey") { showAll = true }
                 .font(Theme.text(14, .medium)).tint(Theme.cobalt)
         }
     }
 
     @ViewBuilder
     private func row(_ key: String, _ label: String, options: AvatarOptions) -> some View {
-        if let choices = options.options[key] {
+        if let choices = options.options[key], drawn.contains(key) {
+            VStack(alignment: .leading, spacing: 6) {
+                MonoLabel(label)
+                ChoiceSheet(key: key, choices: choices, spec: spec) { spec[key] = $0 }
+            }
+        } else if let choices = options.options[key] {
             VStack(alignment: .leading, spacing: 6) {
                 MonoLabel(label)
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -500,9 +473,7 @@ struct AvatarBuilder: View {
         let selected = spec[key] == choice
         let hex: String? = key == "skin" ? options.colors.skin[choice]
             : key == "hair_color" ? options.colors.hairColor[choice]
-            : ["helmet_color", "jersey", "accent", "bike_accent"].contains(key) ? options.colors.kit[choice]
-            : key == "bike_color" ? (options.colors.frame?[choice] ?? BikePalette.frame[choice].map { String(format: "#%06X", $0) })
-            : key == "tyres" ? (options.colors.tyres?[choice] ?? BikePalette.tyres[choice].map { String(format: "#%06X", $0) })
+            : ["helmet_color", "jersey", "accent"].contains(key) ? options.colors.kit[choice]
             : nil
         Button { spec[key] = choice } label: {
             if let hex, let value = UInt32(hex.dropFirst(), radix: 16) {
@@ -510,7 +481,7 @@ struct AvatarBuilder: View {
                     .overlay(Circle().stroke(selected ? Theme.cobalt : Theme.line, lineWidth: selected ? 3 : 1))
                     .accessibilityLabel(choice)
             } else {
-                Text(["mtb": "Mountain", "indoor": "Indoor trainer"][choice] ?? choice.replacingOccurrences(of: "_", with: " ").capitalized)
+                Text(choice.replacingOccurrences(of: "_", with: " ").capitalized)
                     .font(Theme.text(14, selected ? .semibold : .regular))
                     .padding(.horizontal, 12).padding(.vertical, 6)
                     .background(selected ? Theme.cobalt : Theme.surface, in: Capsule())
@@ -545,33 +516,12 @@ struct AvatarBuilder: View {
         saving = true
         defer { saving = false }
         do {
-            let me = try await APIClient().updateMe(name: name, avatar: spec)
-            model.bike = BikeSpec(avatar: me.avatar)
+            _ = try await APIClient().updateMe(name: name, avatar: spec)
+            model.avatarStamp += 1   // every ride card on screen redraws with the new avatar
             dismiss()
         } catch {
             self.error = error.localizedDescription
         }
-    }
-}
-
-/// Your bike (from You, under the rider card). Tap to change it.
-struct YourBike: View {
-    let spec: BikeSpec
-    let edit: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                MonoLabel("Your bike")
-                Spacer()
-                Text(spec.label).font(Theme.mono(12)).foregroundStyle(Theme.inkMuted)
-            }
-            BikeArt(spec: spec).frame(height: 190).frame(maxWidth: .infinity)
-        }
-        .padding(16).surfaceCard(radius: 22)
-        .contentShape(Rectangle())
-        .onTapGesture(perform: edit)
-        .accessibilityAddTraits(.isButton)
     }
 }
 
@@ -591,8 +541,12 @@ private struct SVGView: UIViewRepresentable {
         guard context.coordinator.shown != svg else { return }
         context.coordinator.shown = svg
         // Fit the drawing to the view, whatever size the SVG says it is.
-        let fitted = svg.replacingOccurrences(of: #"width="\d+" height="\d+""#, with: #"width="100%" height="100%""#,
-                                              options: .regularExpression)
+        // Only the outer <svg>'s size: replacing every width/height pair also blew up the shapes inside
+        // (square glasses, the jersey band; 30 Nov 2026).
+        var fitted = svg
+        if let r = fitted.range(of: #"width="\d+" height="\d+""#, options: .regularExpression) {
+            fitted.replaceSubrange(r, with: #"width="100%" height="100%""#)
+        }
         if context.coordinator.loaded {
             // Swap the drawing in place: reloading the page each tap made the preview flash.
             let js = (try? String(data: JSONEncoder().encode(fitted), encoding: .utf8)) ?? "\"\""
@@ -639,5 +593,56 @@ struct BadgesEarned: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
         .background(Theme.sand, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+}
+
+
+/// Every choice for one part, drawn as your own avatar with that choice (one SVG sheet from the server,
+/// POST /v1/avatar/choices), with a button over each cell. Redrawn when any other part changes.
+struct ChoiceSheet: View {
+    let key: String
+    let choices: [String]
+    let spec: [String: String]
+    let pick: (String) -> Void
+    @State private var svg = ""
+
+    private var cols: Int { min(5, max(1, choices.count)) }
+    private var rows: Int { (choices.count + cols - 1) / cols }
+    /// The sheet depends on everything but this part (each cell sets it).
+    private var others: [String: String] { spec.filter { $0.key != key } }
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width / CGFloat(cols), h = w * 1.12
+            ZStack(alignment: .topLeading) {
+                SVGView(svg: svg).frame(width: geo.size.width, height: h * CGFloat(rows)).allowsHitTesting(false)
+                ForEach(Array(choices.enumerated()), id: \.offset) { i, choice in
+                    let on = spec[key] == choice
+                    Button { pick(choice) } label: {
+                        // The pictures say it; the name is for VoiceOver (30 Nov 2026).
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(on ? Theme.cobalt : Theme.line, lineWidth: on ? 3 : 1)
+                            .background(Color.white.opacity(0.001))
+                            .padding(2)
+                    }
+                    .buttonStyle(.plain)
+                    .frame(width: w, height: h)
+                    .offset(x: CGFloat(i % cols) * w, y: CGFloat(i / cols) * h)
+                    .accessibilityLabel(Self.label(choice))
+                    .accessibilityAddTraits(on ? [.isSelected] : [])
+                }
+            }
+        }
+        .aspectRatio(CGFloat(cols) / (CGFloat(rows) * 1.12), contentMode: .fit)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .task(id: others) {
+            try? await Task.sleep(for: .milliseconds(150))   // a quick run of taps draws once
+            if Task.isCancelled { return }
+            if let drawn = try? await APIClient().avatarChoices(spec, key: key, cols: cols) { svg = drawn }
+        }
+    }
+
+    static func label(_ choice: String) -> String {
+        ["none": "None", "plain": "Plain"][choice] ?? choice.replacingOccurrences(of: "_", with: " ").capitalized
     }
 }

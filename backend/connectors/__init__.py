@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from .apple_health import AppleHealth
 from .base import Connector, ConnectorError, Fetched, ProviderInfo
+from .garmin_file import GarminFile
 from .garmin_personal import GarminPersonal
 
 
@@ -36,7 +37,7 @@ PLANNED = [
                  "Google Health API; Restricted scopes need Google's review before launch."),
 ]
 
-_LIVE: list[Connector] = [AppleHealth(), GarminPersonal()]
+_LIVE: list[Connector] = [AppleHealth(), GarminPersonal(), GarminFile()]
 REGISTRY: dict[str, Connector] = {c.info.key: c for c in _LIVE}
 REGISTRY.update({i.key: Planned(i) for i in PLANNED})
 

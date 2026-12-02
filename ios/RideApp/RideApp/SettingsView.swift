@@ -1,3 +1,4 @@
+import AuthenticationServices
 import MapKit
 import SwiftUI
 
@@ -8,6 +9,12 @@ struct SettingsView: View {
     @State private var token = ServerConfig.token ?? ""
     @State private var saved = false
     @FocusState private var editing: Bool
+    @State private var developer = false
+    @State private var confirmDelete = false
+    @State private var accountError: String?
+    @EnvironmentObject private var health: HealthSync
+    @AppStorage(Onboarding.doneKey) private var onboarded = true
+    @State private var appleLinked: Bool?
 
     var body: some View {
         NavigationStack {
@@ -25,18 +32,48 @@ struct SettingsView: View {
 
                     if WatchSessions.supported { WatchSettingsCard() }
 
-                    AboutKovaRow()
+                    AboutRohvRow()
 
+                    // Your account (30 Nov 2026): the privacy policy, sign out, delete everything.
+                    MonoLabel("Your account").padding(.horizontal, 4).padding(.top, 12)
+                    VStack(alignment: .leading, spacing: 10) {
+                        if appleLinked == false {
+                            // Riders who started with a developer token: tie the account to their Apple ID, so
+                            // signing in on a new phone finds it.
+                            Text("Link this account to your Apple ID, so signing in on another phone finds it.")
+                                .font(Theme.text(13)).foregroundStyle(Theme.inkMuted)
+                            SignInWithAppleButton(.continue) { $0.requestedScopes = [] } onCompletion: { result in
+                                Task { await link(result) }
+                            }
+                            .signInWithAppleButtonStyle(.black).frame(height: 44)
+                        }
+                        Link("Privacy: what Rohv keeps and who sees it", destination: ServerConfig.privacyURL)
+                            .font(Theme.text(15, .medium)).tint(Theme.cobalt)
+                        Button("Sign out") { signOut() }.font(Theme.text(15, .medium)).tint(Theme.cobalt)
+                        Button("Delete my account", role: .destructive) { confirmDelete = true }
+                            .font(Theme.text(15, .medium))
+                        if let accountError { Text(accountError).font(Theme.text(13)).foregroundStyle(Theme.heart) }
+                    }
+                    .padding(16).frame(maxWidth: .infinity, alignment: .leading).surfaceCard(radius: 16)
+                    .confirmationDialog("Delete your account?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                        Button("Delete everything", role: .destructive) { Task { await deleteAccount() } }
+                    } message: {
+                        Text("Your rides, their files, recovery data, goals, plans and the coach's notes are deleted from Rohv's server. This can't be undone. Nothing is deleted from Apple Health or Garmin.")
+                    }
+
+                    // The developer's own server and token, out of the way (30 Nov 2026).
+                    DisclosureGroup("Developer", isExpanded: $developer) {
+                    VStack(alignment: .leading, spacing: 12) {
                     MonoLabel("Development server").padding(.horizontal, 4).padding(.top, 12)
                     VStack(alignment: .leading, spacing: 0) {
-                        field("Server", text: $server, prompt: "http://your-mac.local:8000", url: true)
+                        field("Server", text: $server, prompt: ServerConfig.defaultServer.absoluteString, url: true)
                         Rectangle().fill(Theme.line).frame(height: 1)
                         // A plain field, not SecureField: iOS would offer to save the dev token as a password.
                         field("Token", text: $token, prompt: "Paste the token", url: false)
                     }
                     .surfaceCard(radius: 16)
 
-                    Text("On the Mac: python -m backend create-user, then python -m backend serve --host 0.0.0.0. Copy the token on the Mac and paste it here.")
+                    Text("For development only: another server's address, and a token from python -m backend new-token.")
                         .font(Theme.text(13)).foregroundStyle(Theme.inkMuted).padding(.horizontal, 4)
 
                     Button("Save and check") {
@@ -49,6 +86,9 @@ struct SettingsView: View {
                         }
                     }
                     .buttonStyle(PrimaryButton())
+                    }
+                    }
+                    .font(Theme.text(15, .medium)).tint(Theme.inkMuted).padding(.horizontal, 4)
 
                     VStack(alignment: .leading, spacing: 4) {
                         MonoLabel("Credits")
@@ -68,6 +108,7 @@ struct SettingsView: View {
                 .padding(.horizontal, 16).padding(.bottom, 24)
             }
             .scrollDismissesKeyboard(.interactively)  // drag down to put the keyboard away
+            .task { appleLinked = (try? await APIClient().me())?.apple }
             .background(Theme.ground.ignoresSafeArea())
             .onTapGesture { editing = false }
             .toolbar(.hidden, for: .navigationBar)
@@ -77,6 +118,34 @@ struct SettingsView: View {
                     Button("Done") { editing = false }.font(Theme.text(16, .semibold))
                 }
             }
+        }
+    }
+
+    private func link(_ result: Result<ASAuthorization, Error>) async {
+        guard case .success(let auth) = result, let cred = auth.credential as? ASAuthorizationAppleIDCredential,
+              let data = cred.identityToken, let jwt = String(data: data, encoding: .utf8) else { return }
+        do {
+            let r = try await APIClient().signInWithApple(identityToken: jwt, name: nil)
+            ServerConfig.token = r.token          // linking hands out a fresh token
+            appleLinked = r.me.apple ?? true
+        } catch {
+            accountError = "Couldn't link it: \(error.localizedDescription)"
+        }
+    }
+
+    /// Back to the welcome screen. Nothing is deleted; this phone forgets what it sent for this account.
+    private func signOut() {
+        ServerConfig.token = nil
+        health.forgetLocalState()
+        onboarded = false
+    }
+
+    private func deleteAccount() async {
+        do {
+            try await APIClient().deleteAccount()
+            signOut()
+        } catch {
+            accountError = "Couldn't delete it: \(error.localizedDescription)"
         }
     }
 

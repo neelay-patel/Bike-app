@@ -158,7 +158,7 @@ struct CoachSettingsCard: View {
                     .font(Theme.text(15)).tint(Theme.cobalt).frame(minHeight: 44)
                 if k.id == "brief", on["brief"] ?? true { BriefTimeRow() }
             }
-            Text("Until Kova can send messages straight to your phone, they arrive when your iPhone wakes Kova: after a ride syncs, now and then in the background, or when you open it. The morning brief always arrives on time.")
+            Text("Until Rohv can send messages straight to your phone, they arrive when your iPhone wakes Rohv: after a ride syncs, now and then in the background, or when you open it. The morning brief always arrives on time.")
                 .font(Theme.text(12)).foregroundStyle(Theme.inkMuted).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
         }
         .padding(16).surfaceCard(radius: 22)

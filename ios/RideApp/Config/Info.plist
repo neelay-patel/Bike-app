@@ -4,7 +4,7 @@
 <dict>
 	<!-- Merged with the keys Xcode generates from build settings (GENERATE_INFOPLIST_FILE). -->
 	<key>NSHealthShareUsageDescription</key>
-	<string>Kova reads your cycling workouts, their routes, and the heart rate, calories, distance, power, cadence and speed recorded during them, to build your rides. For recovery it reads your heart rate in the 3 minutes after each ride, VO2 max, heart rate variability, resting heart rate and Cardio Recovery. It reads nothing else, never writes to Health, and never shows your recovery data to anyone else.</string>
+	<string>Rohv reads your cycling workouts, their routes, and the heart rate, calories, distance, power, cadence and speed recorded during them, to build your rides. For recovery it reads your heart rate in the 3 minutes after each ride, VO2 max, heart rate variability, resting heart rate and Cardio Recovery. It reads nothing else, never writes to Health, and never shows your recovery data to anyone else.</string>
 	<key>UIAppFonts</key>
 	<array>
 		<string>InstrumentSerif-Regular.ttf</string>
@@ -16,7 +16,7 @@
 		<string>Doto-Black.ttf</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Kova connects to your development server on this network to send and show your rides.</string>
+	<string>Rohv connects to your development server on this network to send and show your rides.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<!-- Dev only: lets the app reach the backend on the Mac over plain http (.local / LAN). -->
@@ -76,7 +76,7 @@
 	<array>
 		<string>com.neelaypatel.rideapp.coach</string>
 	</array>
-	<!-- Graphite, like Kova's opening screen (Kova.swift), so the app opens without a white flash. -->
+	<!-- Graphite, like the opening screen (Rohv.swift), so the app opens without a white flash. -->
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>

@@ -43,7 +43,10 @@ def test_avatar_clean_and_draw():
         for v in opts:  # every choice draws
             svg = avatar_svg({k: v})
             assert svg.startswith("<svg") and svg.endswith("</svg>")
-    mono = avatar_svg({"jersey": "red"}, mono="#1D3A8C")
+    for hw in ("none", "helmet", "cap"):   # every hair style draws under every headwear
+        for h in OPTIONS["hair"]:
+            assert avatar_svg({"hair": h, "headwear": hw}).endswith("</svg>")
+    mono = avatar_svg({"jersey": "red", "earrings": "hoops", "hair": "braids"}, mono="#1D3A8C")
     assert "#D7263D" not in mono  # all tints of the one colour
 
 
@@ -99,6 +102,27 @@ def test_ride_card_with_avatar_and_holo():
     assert "holo" not in plain and "kit-card" not in plain
     assert "class=\"holo\"" in fancy and "★ PB · NO. 3" in fancy and "kit-card" in fancy
     assert "prefers-reduced-motion" in fancy
+
+
+def test_only_the_outer_svg_has_a_plain_width_and_height():
+    """The phone fits a drawing by rewriting its width/height pair; a shape inside with one (square glasses,
+    the jersey band, the cap's stripe) used to be blown up to fill the picture (30 Nov 2026)."""
+    import re
+    from rideengine.card.avatar import choices_svg
+    for k, opts in OPTIONS.items():
+        for v in opts:
+            for hw in ("none", "helmet", "cap"):
+                assert len(re.findall(r'width="\d+" height="\d+"', avatar_svg({k: v, "headwear": hw}))) == 1, (k, v, hw)
+        assert len(re.findall(r'width="\d+" height="\d+"', choices_svg({}, k))) == 1, k
+
+
+def test_the_builder_sheet_draws_every_choice_on_the_riders_own_avatar():
+    from rideengine.card.avatar import choices_svg
+    sheet = choices_svg({"skin": "s6", "hair_color": "blond"}, "hair", cols=5)
+    assert sheet.count('<svg x=') == len(OPTIONS["hair"]) and 'viewBox="0 0 500 224"' in sheet
+    assert "#4E2F22" in sheet and "#D9B26A" in sheet        # their skin and hair colour in every cell
+    with pytest.raises(ValueError):
+        choices_svg({}, "bike")
 
 
 def test_a_badge_earned_on_the_ride_is_stamped_on_its_card():

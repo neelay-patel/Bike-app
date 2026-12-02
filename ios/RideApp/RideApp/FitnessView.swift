@@ -237,16 +237,20 @@ struct FitnessCard: View {
                     Text("\(fitness.better)").font(Theme.hero(60)).foregroundStyle(FitnessColors.yellow)
                     Text("of \(fitness.counted) getting better").font(Theme.heading(26)).foregroundStyle(.white)
                 }
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible())], alignment: .leading, spacing: 12) {
+                // The four week charts: a little bigger since 1 Dec 2026 (dots 5 not 4, 5 rows not 4, the number 24 not
+                // 21), so they're easier to read; the card had room.
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], alignment: .leading, spacing: 16) {
                     ForEach(fitness.rows) { row in
-                        HStack(alignment: .bottom, spacing: 10) {
-                            DotWeeks(row: row, last: 14, rows: 4, dot: 4, gap: 2,
+                        HStack(alignment: .bottom, spacing: 9) {
+                            DotWeeks(row: row, last: 14, rows: 5, dot: 5, gap: 2,
                                      now: row.status == "better" ? FitnessColors.yellow
                                         : row.status == "worse" ? FitnessColors.pink : .white,
-                                     dim: Color(hex: 0x5B74BD), then: Color(hex: 0xB9C6EC), best: nil, columnGap: 1)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(FitnessFormat.value(row.now, row.decimals)).font(Theme.hero(21)).foregroundStyle(.white)
-                                Text(row.short.uppercased()).font(Theme.mono(9.5)).tracking(1).foregroundStyle(Theme.cobaltSoft)
+                                     dim: Color(hex: 0x5B74BD), then: Color(hex: 0xB9C6EC), best: nil, columnGap: 1.2)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(FitnessFormat.value(row.now, row.decimals)).font(Theme.hero(24)).foregroundStyle(.white)
+                                    .lineLimit(1).minimumScaleFactor(0.8)
+                                Text(row.short.uppercased()).font(Theme.mono(10.5)).tracking(1).foregroundStyle(Theme.cobaltSoft)
+                                    .lineLimit(1).minimumScaleFactor(0.8)
                             }
                         }
                     }
@@ -403,3 +407,27 @@ struct ReadinessLine: View {
         }
     }
 }
+
+#if DEBUG
+/// Dev only (`-fitnessDemo`): the Efforts fitness card with made-up numbers, to look at its layout.
+struct FitnessCardDemo: View {
+    private static let json = """
+    {"rows":[
+     {"kind":"hrv","name":"Heart rate variability","short":"HRV","sub":"","weeks":[38,39,41,40,42,41,43,42,44,43,42,44,45,44.8],"now":44.8,"then":38,"then_month":"Sep","then_index":0,"best":45,"best_index":12,"unit":"ms","decimals":1,"higher_is_better":true,"status":"better","direction":"up","word":"","text":""},
+     {"kind":"rhr","name":"Resting heart rate","short":"Resting HR","sub":"","weeks":[56,56,55,55,54,55,54,53,53,54,53,52,52,52],"now":52,"then":56,"then_month":"Sep","then_index":0,"best":52,"best_index":13,"unit":"bpm","decimals":0,"higher_is_better":false,"status":"better","direction":"down","word":"","text":""},
+     {"kind":"vo2","name":"VO2 max","short":"VO2 max","sub":"","weeks":[42.1,42.3,42.2,42.6,42.8,42.7,43,43.1,42.9,43,42.8,42.9,42.9,42.9],"now":42.9,"then":42.1,"then_month":"Sep","then_index":0,"best":43.1,"best_index":7,"unit":"","decimals":1,"higher_is_better":true,"status":"steady","direction":"flat","word":"","text":""},
+     {"kind":"cardio","name":"Cardio Recovery","short":"Cardio rec.","sub":"","weeks":[31,30,32,31,30,29,30,29,28,29,28,27,28,27],"now":27,"then":31,"then_month":"Sep","then_index":0,"best":32,"best_index":2,"unit":"bpm","decimals":0,"higher_is_better":true,"status":"worse","direction":"down","word":"","text":""}
+    ],"better":2,"counted":4,"since":"Sep","text":"2 of 4 getting better"}
+    """
+
+    var body: some View {
+        let d = JSONDecoder()
+        d.keyDecodingStrategy = .convertFromSnakeCase
+        let f = try! d.decode(RecoverySummary.Fitness.self, from: Data(Self.json.utf8))
+        return ZStack {
+            Theme.ground.ignoresSafeArea()
+            FitnessCard(fitness: f).padding(.horizontal, 16)
+        }
+    }
+}
+#endif

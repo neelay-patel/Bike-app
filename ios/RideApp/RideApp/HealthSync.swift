@@ -26,6 +26,8 @@ final class HealthSync: ObservableObject {
         static let anchor = "health.anchor"
         static let uploaded = "health.uploaded"
         static let powerResent = "health.powerResent.v2"  // v1 was set even when nothing was found
+        /// The history import still to finish (seconds since 1970 of its start date): resumed at the next launch.
+        static let importSince = "health.importSince"
         static func metricAnchor(_ kind: String) -> String { "health.metricAnchor.\(kind)" }
     }
 
@@ -55,6 +57,25 @@ final class HealthSync: ObservableObject {
         }
     }
 
+    /// Forget what this phone has sent, without telling the server: another account signed in here, or this
+    /// one was deleted (30 Nov 2026). The next connect starts clean.
+    func forgetLocalState() {
+        if let observer { reader.store.stop(observer) }
+        observer = nil
+        isConnected = false
+        for key in [Keys.connected, Keys.anchor, Keys.uploaded, Keys.powerResent, Keys.importSince]
+            + HealthKitReader.metricTypes.map({ Keys.metricAnchor($0.kind) }) {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+    }
+
+    /// A history import the app was closed in the middle of: carry on (rides already sent are skipped).
+    func resumeImportIfNeeded() async {
+        let t = UserDefaults.standard.double(forKey: Keys.importSince)
+        guard isConnected, t > 0, !isWorking else { return }
+        await importHistory(since: Date(timeIntervalSince1970: t))
+    }
+
     func disconnect() async {
         if let observer { reader.store.stop(observer) }
         observer = nil
@@ -77,9 +98,14 @@ final class HealthSync: ObservableObject {
         guard !isWorking else { return }
         isWorking = true
         defer { isWorking = false; progress = nil }
+        UserDefaults.standard.set(since.timeIntervalSince1970, forKey: Keys.importSince)
+        // A little time to keep going if the rider leaves the app; what's left resumes at the next launch.
+        let bg = UIApplication.shared.beginBackgroundTask(withName: "health-import")
+        defer { UIApplication.shared.endBackgroundTask(bg) }
         do {
             let workouts = try await reader.cyclingWorkouts(since: since).filter { !isUploaded($0) }
             let (sent, failed) = await upload(workouts)
+            if failed == 0 { UserDefaults.standard.removeObject(forKey: Keys.importSince) }
             lastMessage = failed == 0 ? "Imported \(sent) rides from Apple Health."
                 : "Imported \(sent) rides; \(failed) failed. Tap Import history to retry them."
         } catch {
@@ -174,7 +200,7 @@ final class HealthSync: ObservableObject {
             } else if !elsewhere.isEmpty {
                 lastMessage = "Power during your rides was recorded by \(elsewhere.sorted().joined(separator: ", ")), not the workout's own device."
             } else {
-                lastMessage = "No rides with power found in Apple Health. Check that Cycling Power is on for Kova in Health."
+                lastMessage = "No rides with power found in Apple Health. Check that Cycling Power is on for Rohv in Health."
             }
         } catch {
             lastMessage = "Couldn't re-send rides with power: \(error.localizedDescription)"

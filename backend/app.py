@@ -53,6 +53,61 @@ def create_app(backend: Optional[Backend] = None) -> FastAPI:
     def health():
         return {"ok": True}
 
+    # --- Sign in with Apple, the account, the privacy policy (30 Nov 2026) ---------------------------
+    @app.post("/v1/auth/apple")
+    def sign_in_apple(body: dict = Body(...), authorization: Optional[str] = Header(None)):
+        """{"identity_token": "...", "name": "Maya"}: Sign in with Apple. Returns a login token for the
+        app. Signed in already (a bearer token): links this Apple ID to that account instead."""
+        from .auth_apple import AppleSignInError
+        current = None
+        if authorization and authorization.startswith("Bearer "):
+            current = be.user_for_token(authorization[7:].strip())
+        try:
+            uid, token, new = be.sign_in_apple(str(body.get("identity_token") or ""), body.get("name"), current)
+        except AppleSignInError as e:
+            raise HTTPException(401, str(e))
+        return {"token": token, "new": new, "me": be.me(uid)}
+
+    @app.delete("/v1/me")
+    def delete_account(uid: int = Depends(user)):
+        """Delete the account and everything in it: rides, original files, recovery data, goals, plans,
+        the coach's notes. Can't be undone."""
+        return {"deleted": True, "removed": be.delete_account(uid)}
+
+    @app.post("/v1/imports/garmin", status_code=202)
+    async def import_garmin(request: Request, background: BackgroundTasks, uid: int = Depends(user)):
+        """Garmin's export of the rider's data (the .zip as Garmin sends it), or a single .fit, as the
+        request body. Saved to disk as it streams in, then added in the background; GET for progress."""
+        import os
+        import tempfile
+        if be.imports.get(uid, {}).get("state") == "adding":
+            raise HTTPException(409, "Already adding a Garmin file; wait for it to finish")
+        folder = os.path.join(be.settings.raw_dir, str(uid), "garmin_file")
+        os.makedirs(folder, exist_ok=True)
+        fd, path = tempfile.mkstemp(suffix=".upload", dir=folder)
+        size = 0
+        with os.fdopen(fd, "wb") as out:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > 2 * 1024 ** 3:
+                    out.close(); os.remove(path)
+                    raise HTTPException(413, "That file is over 2 GB")
+                out.write(chunk)
+        be.imports[uid] = {"state": "adding", "found": 0, "added": 0, "known": 0, "skipped": 0, "failed": 0}
+        background.add_task(be.import_garmin_file, uid, path)
+        return {"state": "adding", "bytes": size}
+
+    @app.get("/v1/imports/garmin")
+    def import_garmin_status(uid: int = Depends(user)):
+        """How adding the Garmin history file is going: state (none, adding, done, failed) and counts."""
+        return be.imports.get(uid) or {"state": "none"}
+
+    @app.get("/privacy", response_class=HTMLResponse)
+    def privacy():
+        """Rohv's privacy policy, in plain words (the App Store and TestFlight link here)."""
+        from .privacy import PAGE
+        return HTMLResponse(PAGE)
+
     @app.get("/v1/connections")
     def connections(uid: int = Depends(user)):
         return be.connections(uid)
@@ -154,14 +209,23 @@ def create_app(backend: Optional[Backend] = None) -> FastAPI:
         """Every avatar part and its choices, with colours for the swatches (no login needed)."""
         from rideengine.card import avatar as av
         return {"options": av.OPTIONS, "default": av.DEFAULT,
-                "colors": {"skin": av.SKIN, "hair_color": av.HAIR_COLOR, "kit": av.KIT, "frame": av.FRAME,
-                           "tyres": av.TYRES}}
+                "colors": {"skin": av.SKIN, "hair_color": av.HAIR_COLOR, "kit": av.KIT}}
 
     @app.post("/v1/avatar/preview")
     def avatar_preview(spec: dict = Body(...), uid: int = Depends(user)):
         """The avatar drawn from a spec, as SVG, for the builder's live preview (nothing is saved)."""
         from rideengine.card.avatar import avatar_svg
         return Response(avatar_svg(spec, size=240), media_type="image/svg+xml")
+
+    @app.post("/v1/avatar/choices")
+    def avatar_choices(key: str, spec: dict = Body(...), cols: int = 5, uid: int = Depends(user)):
+        """Every choice for one part, drawn as this spec's avatar with that choice, as one SVG sheet (cells
+        in option order, `cols` to a row): the builder's drawn choices."""
+        from rideengine.card.avatar import choices_svg
+        try:
+            return Response(choices_svg(spec, key, cols=max(1, min(cols, 10))), media_type="image/svg+xml")
+        except ValueError as e:
+            raise HTTPException(400, str(e))
 
     @app.get("/v1/goals/options")
     def goal_options(uid: int = Depends(user)):

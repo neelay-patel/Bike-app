@@ -385,9 +385,9 @@ struct RideAlongView: View {
 
     private var intro: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Kova talks you through it").font(Theme.heading(40)).foregroundStyle(.white)
+            Text("Rohv talks you through it").font(Theme.heading(40)).foregroundStyle(.white)
                 .fixedSize(horizontal: false, vertical: true)
-            Text("Each step is spoken as it starts, with its watts, and you get ten seconds' warning before the work. It plays through your AirPods or speaker alongside Zwift or music, which dip only while Kova speaks.")
+            Text("Each step is spoken as it starts, with its watts, and you get ten seconds' warning before the work. It plays through your AirPods or speaker alongside Zwift or music, which dip only while Rohv speaks.")
                 .font(Theme.text(16)).foregroundStyle(Theme.panelLabel).fixedSize(horizontal: false, vertical: true)
             Text("Lock the phone if you like: it keeps going, and the lock screen shows the step and a countdown. Record the ride as you always do, on your Watch or head unit.")
                 .font(Theme.text(16)).foregroundStyle(Theme.panelLabel).fixedSize(horizontal: false, vertical: true)
@@ -395,7 +395,7 @@ struct RideAlongView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Voice: \(v.name)").font(Theme.mono(12)).foregroundStyle(Theme.panelLabel)
                 if v.canImprove {
-                    Text("For a more natural voice, download a Premium one in Settings › Accessibility › Read & Speak › Voices › English (Ava or Zoe sound good). Kova uses it next time.")
+                    Text("For a more natural voice, download a Premium one in Settings › Accessibility › Read & Speak › Voices › English (Ava or Zoe sound good). Rohv uses it next time.")
                         .font(Theme.text(13)).foregroundStyle(Theme.panelLabel.opacity(0.8)).fixedSize(horizontal: false, vertical: true)
                 }
             }

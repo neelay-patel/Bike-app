@@ -61,7 +61,16 @@ in CLAUDE.md; this is the background, for when a rule is questioned or a change 
   drift at matched power on 90+ min trainer rides; "holding at 100%" instead of a bar.
 
 ## Name and look
-- **The app is Kova** (19-20 Nov 2026). Finnish for strong (*kova kunto*: in top shape). Neelay wanted two syllables
+- **The app is Rohv, made by Kova Labs** (1 Dec 2026). Kova Labs is the company, so the product's name can change or
+  there can be more than one. Rohv: short, unusual, no app or company found by that name in quick searches; said like
+  "rove". Weighed: people may type "Rove", and the silent h. Trademark (CIPO), domain and App Store name still to check.
+  Icon "B7", chosen on the design canvas (https://claude.ai/artifact/ERf1NHfZ3Ly4ZoJTT6K6pq, page v9) over a climbing
+  line (reads as a stock chart), a lettermark and contours: a road zigzagging up to the yellow summit, straight legs
+  with round ends (curved hairpins were tried and turned down), turns on two lines that meet at the summit, each leg
+  raised so the tops meet. Graphite, not cobalt: Neelay's phone is full of blue icons. The name in lower-case IBM Plex
+  Sans semibold, set tight (over Instrument Serif), the app's own text face. No dots in the mark: the dot-matrix look
+  stays for the numbers inside the app.
+- **The app was Kova** (19 Nov to 1 Dec 2026). Finnish for strong (*kova kunto*: in top shape). Neelay wanted two syllables
   or fewer, made up or foreign to avoid trademarks, and likes how Strava works as a name (a foreign verb for the act).
   Tried first: Kado (felt "better than nothing" among his other icons), Orka (an Orka multi-sport training app exists),
   Spinta (still free in a quick search). Quick searches found no app called Kova; a KOVA trademark exists for physical

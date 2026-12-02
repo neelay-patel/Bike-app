@@ -138,7 +138,7 @@ struct SessionDetail: View {
                 Spacer(minLength: 0)
             }
             if !hasWatts {
-                Text("Watts appear here once Kova has seen a few of your rides with power. Until then, ride it by heart rate and feel.")
+                Text("Watts appear here once Rohv has seen a few of your rides with power. Until then, ride it by heart rate and feel.")
                     .font(Theme.text(12)).foregroundStyle(Theme.panelLabel).fixedSize(horizontal: false, vertical: true)
             }
         }

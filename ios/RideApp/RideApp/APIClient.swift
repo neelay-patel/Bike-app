@@ -6,6 +6,8 @@ import Security
 /// Sign in with Apple replaces the token once the paid developer account is in place.
 enum ServerConfig {
     private static let urlKey = "serverURL"
+    static let defaultServer = URL(string: "https://kova-backend.fly.dev")!
+    static var privacyURL: URL { (serverURL ?? defaultServer).appendingPathComponent("privacy") }
     private static let tokenAccount = "backend-token"
 
     static var serverURL: URL? {
@@ -14,7 +16,8 @@ enum ServerConfig {
             // Simulator testing against a throwaway server: `SIMCTL_CHILD_KOVA_DEV_SERVER=... xcrun simctl launch`.
             if let s = ProcessInfo.processInfo.environment["KOVA_DEV_SERVER"] { return URL(string: s) }
             #endif
-            return UserDefaults.standard.string(forKey: urlKey).flatMap(URL.init(string:))
+            // Kova's own server unless a developer set another (Settings › Developer), 30 Nov 2026.
+            return UserDefaults.standard.string(forKey: urlKey).flatMap(URL.init(string:)) ?? defaultServer
         }
         set { UserDefaults.standard.set(newValue?.absoluteString, forKey: urlKey) }
     }
@@ -31,7 +34,7 @@ enum ServerConfig {
         }
     }
 
-    static var isConfigured: Bool { serverURL != nil && token != nil }
+    static var isConfigured: Bool { token != nil }
 }
 
 /// Generic-password Keychain storage, readable after first unlock so background syncs can use it.
@@ -897,6 +900,8 @@ struct Me: Decodable {
     let zone2: String?
     /// AI is on for the account (personal use): the coach you can ask is there.
     let ai: Bool?
+    /// Signed in with Apple, or linked to it (30 Nov 2026); false: a developer token only.
+    let apple: Bool?
 }
 
 /// GET /v1/avatar/options: every part, its choices, and colours for the swatches.
@@ -909,8 +914,6 @@ struct AvatarOptions: Decodable {
         let skin: [String: String]
         let hairColor: [String: String]
         let kit: [String: String]
-        let frame: [String: String]?   // bike frame colours (an older server has none)
-        let tyres: [String: String]?
     }
 
     enum CodingKeys: String, CodingKey { case options, defaults = "default", colors }
@@ -1453,7 +1456,7 @@ struct APIClient {
 
     private func request(_ method: String, _ path: String, query: [URLQueryItem] = [], body: Data? = nil) throws -> URLRequest {
         guard let base = ServerConfig.serverURL, let token = ServerConfig.token else {
-            throw APIError(message: "Set the server address and token in Settings first.")
+            throw APIError(message: "Sign in to Rohv first.")
         }
         var components = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
         if !query.isEmpty { components.queryItems = query }
@@ -1681,6 +1684,59 @@ struct APIClient {
         let data = try await send(request("POST", "v1/avatar/preview", body: JSONEncoder().encode(spec)))
         return String(decoding: data, as: UTF8.self)
     }
+
+    /// Every choice for one avatar part, drawn on this spec, as one SVG sheet (`cols` to a row).
+    func avatarChoices(_ spec: [String: String], key: String, cols: Int) async throws -> String {
+        let data = try await send(request("POST", "v1/avatar/choices", query: [
+            URLQueryItem(name: "key", value: key), URLQueryItem(name: "cols", value: String(cols))],
+            body: JSONEncoder().encode(spec)))
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    // MARK: Onboarding and the account (30 Nov 2026)
+
+    struct SignedIn: Decodable { let token: String; let new: Bool; let me: Me }
+
+    /// Sign in with Apple: the identity token Apple gave the phone, and the name (Apple gives it once).
+    /// Already signed in (the developer's token): links this Apple ID to that account.
+    func signInWithApple(identityToken: String, name: String?) async throws -> SignedIn {
+        let base = ServerConfig.serverURL ?? ServerConfig.defaultServer
+        var req = URLRequest(url: base.appendingPathComponent("v1/auth/apple"))
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let token = ServerConfig.token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        var body: [String: String] = ["identity_token": identityToken]
+        if let name, !name.isEmpty { body["name"] = name }
+        req.httpBody = try JSONEncoder().encode(body)
+        req.timeoutInterval = 30
+        return try Self.decoder.decode(SignedIn.self, from: try await send(req))
+    }
+
+    /// Delete the account and everything in it. Can't be undone.
+    func deleteAccount() async throws {
+        _ = try await send(request("DELETE", "v1/me"))
+    }
+
+    struct GarminImport: Decodable {
+        let state: String          // none, adding, done, failed
+        let found: Int?; let added: Int?; let known: Int?; let failed: Int?; let error: String?
+    }
+
+    /// Garmin's export of your data (the .zip as Garmin sends it), or one .fit: streamed up from the file.
+    func uploadGarminFile(_ file: URL) async throws {
+        var req = try request("POST", "v1/imports/garmin")
+        req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        req.timeoutInterval = 900
+        let (data, response) = try await URLSession.shared.upload(for: req, fromFile: file)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            struct ErrorBody: Decodable { let error: String?; let detail: String? }
+            let body = try? Self.decoder.decode(ErrorBody.self, from: data)
+            throw APIError(message: body?.error ?? body?.detail ?? "Server error \(status)", status: status)
+        }
+    }
+
+    func garminImport() async throws -> GarminImport { try await get("v1/imports/garmin") }
 
     func riderCardHTML() async throws -> String {
         let data = try await send(request("GET", "v1/rider/card", query: [

@@ -65,7 +65,7 @@ private struct LockScreen: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("KOVA · \(title.uppercased())").font(.system(size: 11, weight: .semibold, design: .monospaced))
+                Text("ROHV · \(title.uppercased())").font(.system(size: 11, weight: .semibold, design: .monospaced))
                     .foregroundStyle(soft)
                 Spacer()
                 Text(s.paused ? "PAUSED" : "\(s.index) OF \(s.count)")

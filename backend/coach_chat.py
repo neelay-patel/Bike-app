@@ -45,7 +45,7 @@ HISTORY = 12             # earlier messages of the conversation sent with each q
 MAX_ADVICE = 3           # advice being followed at once; a new one retires the oldest
 MAX_CHARTS = 2
 
-SYSTEM = """You are the riding coach in Kova, a cycling app. The rider can ask you anything about their riding. You
+SYSTEM = """You are the riding coach in Rohv, a cycling app. The rider can ask you anything about their riding. You
 have tools over all of their own data: every ride merged from all their devices, trends, their fitness numbers,
 recovery (HRV, resting heart rate, Cardio Recovery, VO2 max), their training plan and goal, and their climbs.
 What makes you useful is that context: answer from THEIR riding, not from general tips.
@@ -884,7 +884,7 @@ class CoachChat:
                 text = ("I started to answer with numbers I couldn't check against your rides, so I won't guess. "
                         "Ask me again, or ask about a particular ride or week.")
                 break
-            messages.append({"role": "user", "content": "(Kova's number check) These numbers aren't in what your tools "
+            messages.append({"role": "user", "content": "(Rohv's number check) These numbers aren't in what your tools "
                              f"returned: {', '.join(sorted(set(bad)))}. Look them up, use the numbers as the tools give "
                              "them, or say it without them. Reply with the whole answer again."})
             self._update(aid, progress="Checking the numbers")
