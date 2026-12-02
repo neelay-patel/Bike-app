@@ -145,3 +145,47 @@ def test_the_morning_brief_is_the_engines_day_in_the_coachs_words(env):
     # A number that isn't in the facts: refused, the engine's words stay.
     be.coach._client = FakeClaude({"title": "Sweet spot", "body": "Hold 160 W."})
     assert be.coach.ride_story(uid, "x", f, wait=True, key="brief:2030-01-01") is None
+
+
+# --- opt-in and the monthly cap (2 Dec 2026) -------------------------------------------------------------------
+def test_the_coach_is_off_until_the_rider_agrees_to_the_words_shown(env):
+    be, uid, client, _ = env
+    be.coach._client = FakeClaude()
+    got = client.get("/v1/coach/consent").json()
+    assert got["on"] is False and got["available"] is True
+    ask = got["ask"]
+    assert "Claude" in ask["lede"] and any("GPS" in line for line in ask["lines"]) and "Settings" in ask["withdraw"]
+    # Old or missing words aren't consent
+    assert client.put("/v1/coach/consent", json={"on": True}).status_code == 409
+    assert client.put("/v1/coach/consent", json={"on": True, "wording": "coach-old"}).status_code == 409
+    on = client.put("/v1/coach/consent", json={"on": True, "wording": ask["wording"]}).json()
+    assert on["on"] and on["wording"] == ask["wording"] and on["since"] > 0
+    assert be.coach.allowed(uid) and client.get("/v1/me").json()["ai"] is True
+
+
+def test_turning_the_coach_off_stops_it_at_once(env):
+    be, uid, client, _ = env
+    fake = FakeClaude()
+    be.coach._client = fake
+    rid = ride_with_note(be, uid, client)
+    client.put("/v1/coach/consent", json={"on": True, "wording": coach_mod.CONSENT["wording"]})
+    off = client.put("/v1/coach/consent", json={"on": False}).json()
+    assert off["on"] is False and off["off_at"] > 0
+    n = len(fake.calls)
+    assert be.coach.ride_story(uid, rid, {"ride": {"km": 30}}, wait=True) is None and len(fake.calls) == n
+    assert client.get("/v1/coach").json()["on"] is False
+
+
+def test_the_coach_goes_quiet_at_the_monthly_cap(env):
+    be, uid, client, _ = env
+    fake = FakeClaude()
+    be.coach._client = fake
+    be.coach.set_consent(uid, True, coach_mod.CONSENT["wording"])
+    import time
+    be.db.execute("INSERT INTO coach_usage (user_id, key, model, input_tokens, output_tokens, cache_read, cache_write, "
+                  "cost_usd, seconds, ok, at) VALUES (?, 'ride:x', 'm', 0, 0, 0, 0, ?, 0, 1, ?)",
+                  (uid, coach_mod.MONTH_LIMIT_USD, time.time()))
+    assert not be.coach.within_month(uid)
+    assert be.coach.ride_story(uid, "r1", {"ride": {"km": 30}}, wait=True) is None and fake.calls == []
+    u = client.get("/v1/coach/usage").json()
+    assert u["limited"] and u["month"]["used_pct"] == 100 and "month" in u["line"]

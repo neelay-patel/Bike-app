@@ -465,6 +465,20 @@ def create_app(backend: Optional[Backend] = None) -> FastAPI:
         except ValueError as exc:
             raise HTTPException(409, str(exc))
 
+    @app.get("/v1/coach/consent")
+    def coach_consent(uid: int = Depends(user)):
+        """Whether the coach is on, and the words to ask with (coach.CONSENT): it's opt-in (2 Dec 2026)."""
+        return be.coach.consent(uid)
+
+    @app.put("/v1/coach/consent")
+    def set_coach_consent(body: dict = Body(...), uid: int = Depends(user)):
+        """{"on": true, "wording": "<the id of the words shown>"} turns the coach on; {"on": false} turns it off at
+        once."""
+        try:
+            return be.coach.set_consent(uid, bool(body.get("on")), body.get("wording"))
+        except ValueError as exc:
+            raise HTTPException(409, str(exc))
+
     @app.get("/v1/coach/usage")
     def coach_usage(uid: int = Depends(user)):
         """How much of today's and this week's coaching is used (a share, never money) and when each resets."""

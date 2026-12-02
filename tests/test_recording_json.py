@@ -140,7 +140,8 @@ def test_whoop_totals_fill_hr_when_no_stream():
 def test_use_policy_follows_provenance():
     r = build_rides([line_ride(60), recording_from_dict(phone_json())])[0]
     assert sources_used(r.provenance) == {"garmin", "apple_watch"}
-    assert blocked_sources(r.provenance, "ai") == {"garmin"}  # Garmin terms not reviewed yet
+    assert blocked_sources(r.provenance, "ai") == set()  # Garmin allows AI with the rider's consent (2 Dec 2026)
+    assert blocked_sources(r.provenance, "share") == {"garmin"}  # sharing not decided yet
     apple_only = build_rides([recording_from_dict(phone_json())])[0]
     assert allowed(apple_only.provenance, "ai") and allowed(apple_only.provenance, "share")
     oura = build_rides([recording_from_dict({**phone_json(), "source": "oura"})])[0]

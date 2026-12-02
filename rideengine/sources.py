@@ -64,9 +64,11 @@ SOURCE_POLICY = {
     "iphone": {"ai": True, "share": True},
     # A GPX file the rider supplies themselves.
     "gpx": {"ai": True, "share": True},
-    # A quoted Garmin clause bars building AI models from its data, and passing data on needs
-    # permission. Not yet read in full.
-    "garmin": {"ai": None, "share": None},
+    # Garmin (Connect Developer Program, read 2 Dec 2026): AI may process Garmin data with the rider's explicit
+    # consent and an easy way to withdraw it (the coach is opt-in: backend/coach.py CONSENT), never to train,
+    # evaluate or improve models. Sharing: not yet decided (brand rules require "Garmin [device]" on shared images,
+    # which the ride card carries).
+    "garmin": {"ai": True, "share": None},
     "wahoo": {"ai": None, "share": None},
     "kickr": {"ai": None, "share": None},
     "hammerhead": {"ai": None, "share": None},

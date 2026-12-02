@@ -145,7 +145,7 @@ def test_garmin_sync_then_phone_upload_merge(env, tmp_path):
     assert d["sources"] == ["apple_watch", "garmin"]
     assert d["provenance"]["channel:lat"] == "garmin" and d["provenance"]["channel:hr"] == "apple_watch"
     assert d["totals"]["calories"] == 1973 and d["totals"]["ascent_m"] == 118
-    assert d["use"]["ai"] == {"allowed": False, "blocked_by": ["garmin"]}
+    assert d["use"]["ai"] == {"allowed": True, "blocked_by": []}   # Garmin allows AI with consent (2 Dec 2026)
     assert len(client.get("/v1/rides").json()) == 2
 
     # Uploading the same workout again changes nothing.

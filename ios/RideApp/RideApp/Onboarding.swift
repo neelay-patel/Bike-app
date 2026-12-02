@@ -3,8 +3,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 // MARK: - Onboarding a new rider (30 Nov 2026; canvas "Eighth pass"; docs/onboarding.md)
-// Six steps from download to the first ride card: Sign in with Apple, what you ride with, bringing rides in
-// (each source its own way, said plainly), importing, making it yours, the first card. Every step but the
+// Seven steps from download to the first ride card: Sign in with Apple, what you ride with, bringing rides in
+// (each source its own way, said plainly), importing, making it yours, the coach (opt-in, 2 Dec 2026), the first card. Every step but the
 // first can be skipped. Riders who were already signed in (the developer) never see it.
 
 enum Onboarding {
@@ -82,6 +82,7 @@ struct OnboardingView: View {
             case 3: ConnectStep(devices: devices, next: { step = 4 })
             case 4: ImportStep(next: { step = 5 })
             case 5: RiderStep(next: { step = 6 })
+            case 6: CoachStep(next: { step = 7 })
             default: FirstCardStep(finish: finish)
             }
         }
@@ -100,10 +101,10 @@ private struct StepScreen<Content: View, Foot: View>: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack {
-                        MonoLabel("\(n) of 6")
+                        MonoLabel("\(n) of 7")
                         Spacer()
                         HStack(spacing: 6) {
-                            ForEach(1...6, id: \.self) { i in
+                            ForEach(1...7, id: \.self) { i in
                                 Circle().fill(i == n ? Theme.cobalt : Theme.line).frame(width: 8, height: 8)
                             }
                         }
@@ -417,7 +418,47 @@ private struct RiderStep: View {
     }
 }
 
-// MARK: 6. Your first card
+// MARK: 6. Your coach (opt-in, 2 Dec 2026)
+
+/// The coach is off until the rider agrees to what it reads (backend coach.CONSENT). Skipped when the server can't run
+/// it; "Not now" leaves it off (Settings and the Coach tab can turn it on later).
+private struct CoachStep: View {
+    let next: () -> Void
+    @EnvironmentObject var model: AppModel
+    @State private var consent: CoachConsent?
+    @State private var working = false
+    @State private var error: String?
+
+    var body: some View {
+        StepScreen(n: 6) {
+            if let c = consent { CoachConsentText(ask: c.ask) } else { ProgressView().padding(40) }
+            if let error { Text(error).font(Theme.text(13)).foregroundStyle(Theme.heart) }
+        } foot: {
+            if let c = consent {
+                Button(c.ask.yes) { Task { await agree(c) } }
+                    .buttonStyle(PrimaryButton()).frame(maxWidth: .infinity).disabled(working)
+                Button(c.ask.no, action: next).font(Theme.text(14)).foregroundStyle(Theme.inkMuted)
+            }
+        }
+        .task {
+            guard let c = try? await APIClient().coachConsent(), c.available, !c.on else { next(); return }
+            consent = c
+        }
+    }
+
+    private func agree(_ c: CoachConsent) async {
+        working = true
+        defer { working = false }
+        do {
+            _ = try await APIClient().setCoachConsent(on: true, wording: c.ask.wording)
+            next()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+// MARK: 7. Your first card
 
 private struct FirstCardStep: View {
     let finish: () -> Void
@@ -428,7 +469,7 @@ private struct FirstCardStep: View {
     private var latest: RideSummary? { model.rides.first { $0.hidden == nil && ($0.effort == nil || $0.effort == $0.rideId) } }
 
     var body: some View {
-        StepScreen(n: 6) {
+        StepScreen(n: 7) {
             Text(latest == nil ? "Your first card is on its way" : "Your first card").font(Theme.heading(34)).foregroundStyle(Theme.ink)
             if let ride = latest {
                 RideCard(renderer: card, rideId: ride.rideId, entrance: true)

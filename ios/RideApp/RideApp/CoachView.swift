@@ -716,3 +716,121 @@ struct CoachUsageView: View {
         return m.resets
     }
 }
+
+
+// MARK: - Turning the coach on (opt-in, 2 Dec 2026)
+
+/// What the coach receives and how to turn it off, in the server's words (backend coach.CONSENT), shown as they are:
+/// agreeing records their id. Garmin's developer programme asks for this before AI reads Garmin data.
+struct CoachConsentText: View {
+    let ask: CoachConsent.Ask
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                CoachMark(size: 36)
+                Text(ask.title).font(Theme.heading(34)).foregroundStyle(Theme.ink)
+            }
+            Text(ask.lede).font(Theme.text(16)).foregroundStyle(Theme.inkSoft).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(ask.lines, id: \.self) { line in
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Image(systemName: "checkmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.cobalt)
+                        Text(line).font(Theme.text(14)).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .padding(16).frame(maxWidth: .infinity, alignment: .leading).surfaceCard(radius: 16)
+            Text(ask.withdraw).font(Theme.text(13)).foregroundStyle(Theme.inkMuted).fixedSize(horizontal: false, vertical: true)
+            Link("Privacy: AI transparency", destination: ServerConfig.privacyURL)
+                .font(Theme.text(13, .medium)).foregroundStyle(Theme.cobalt)
+        }
+    }
+}
+
+/// The ask as a sheet (Settings, the Coach tab). `done` gets the new state when the rider turns it on.
+struct CoachConsentSheet: View {
+    var done: (CoachConsent) -> Void = { _ in }
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var model: AppModel
+    @State private var consent: CoachConsent?
+    @State private var working = false
+    @State private var error: String?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                if let c = consent {
+                    CoachConsentText(ask: c.ask).padding(20)
+                } else {
+                    ProgressView().padding(40)
+                }
+            }
+            if let c = consent {
+                VStack(spacing: 10) {
+                    if let error { Text(error).font(Theme.text(13)).foregroundStyle(Theme.heart) }
+                    Button(c.ask.yes) { Task { await agree(c) } }
+                        .buttonStyle(PrimaryButton()).frame(maxWidth: .infinity).disabled(working || !c.available)
+                    Button(c.ask.no) { dismiss() }.buttonStyle(SecondaryButton()).frame(maxWidth: .infinity)
+                }
+                .padding(.horizontal, 20).padding(.bottom, 12)
+            }
+        }
+        .background(Theme.ground.ignoresSafeArea())
+        .presentationDragIndicator(.visible)
+        .task {
+            do { consent = try await APIClient().coachConsent() } catch { self.error = error.localizedDescription }
+        }
+    }
+
+    private func agree(_ c: CoachConsent) async {
+        working = true
+        defer { working = false }
+        do {
+            let now = try await APIClient().setCoachConsent(on: true, wording: c.ask.wording)
+            done(now)
+            await model.refresh()
+            dismiss()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+/// Settings: the coach on or off. On asks first (the sheet); off is at once.
+struct CoachOnOffCard: View {
+    @State private var consent: CoachConsent?
+    @State private var asking = false
+    @State private var error: String?
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        if let c = consent, c.available || c.on {
+            VStack(alignment: .leading, spacing: 6) {
+                MonoLabel("Your coach").padding(.bottom, 2)
+                Toggle("The AI coach", isOn: Binding(get: { c.on }, set: { on in
+                    if on { asking = true } else { Task { await turnOff() } }
+                }))
+                .font(Theme.text(15)).tint(Theme.cobalt).frame(minHeight: 44)
+                Text(c.on ? "Puts your riding into words and answers your questions, written by Claude. Turn it off and nothing more is sent."
+                          : "Off. Turn it on to see what it reads first.")
+                    .font(Theme.text(12)).foregroundStyle(Theme.inkMuted).fixedSize(horizontal: false, vertical: true)
+                if let error { Text(error).font(Theme.text(12)).foregroundStyle(Theme.heart) }
+            }
+            .padding(16).surfaceCard(radius: 22)
+            .sheet(isPresented: $asking) { CoachConsentSheet { consent = $0 }.environmentObject(model) }
+        } else {
+            Color.clear.frame(height: 0)
+                .task { consent = try? await APIClient().coachConsent() }
+        }
+    }
+
+    private func turnOff() async {
+        do {
+            consent = try await APIClient().setCoachConsent(on: false)
+            await model.refresh()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}

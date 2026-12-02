@@ -19,6 +19,7 @@ struct TrainView: View {
     @State private var home: CoachHome?
     @State private var asking: CoachQuestion?
     @State private var folded = false
+    @State private var turningOn = false
 
     var body: some View {
         NavigationStack {
@@ -26,6 +27,25 @@ struct TrainView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     header
                     StatusLine()
+                    // The coach is opt-in (2 Dec 2026): offered here until the rider turns it on.
+                    if let h = home, !h.on, h.available == true {
+                        Button { turningOn = true } label: {
+                            HStack(alignment: .top, spacing: 12) {
+                                CoachMark(size: 32)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Turn on your coach").font(Theme.text(16, .semibold)).foregroundStyle(Theme.ink)
+                                    Text("Your riding in words, and a coach you can ask anything. See what it reads first.")
+                                        .font(Theme.text(13)).foregroundStyle(Theme.inkMuted)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                Spacer(minLength: 0)
+                                Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(Theme.label)
+                            }
+                            .padding(16).frame(maxWidth: .infinity, alignment: .leading).surfaceCard(radius: 16)
+                        }
+                        .buttonStyle(.plain)
+                    }
                     if let t = model.today, t.state != "no_plan" {
                         // The morning brief in the coach's words when there is one; else the engine's greeting.
                         if let b = t.brief { CoachLine(text: b.body, title: b.title).arrive(0) }
@@ -94,6 +114,9 @@ struct TrainView: View {
             .toolbar(.hidden, for: .navigationBar)
             .refreshable { await model.refresh(); home = try? await APIClient().coachHome() }
             .sheet(isPresented: $settingGoal) { GoalFlow() }
+            .sheet(isPresented: $turningOn) {
+                CoachConsentSheet { _ in Task { home = try? await APIClient().coachHome() } }.environmentObject(model)
+            }
             .navigationDestination(item: $asking) { q in CoachView(initial: q.text) }
             .task {
                 await coach.askPermissionOnce()

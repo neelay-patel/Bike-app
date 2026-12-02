@@ -104,8 +104,10 @@ rate reserve, which needs Apple Health's resting heart rate and ten rides with h
 - **A rough range from the first ride,** labelled as rough, rather than waiting for ten. Max heart rate from rides is
   only as high as the hardest efforts, so a new rider's range starts low; the drift check helps correct it.
 
-**An in-app switch for the AI coach** (backlog, 2 Dec 2026; part of step 5, before Maya or any other rider
-connects). Today the coach is turned on per rider from the server (`python -m backend ai --user N on|off`,
+**An in-app switch for the AI coach** (**built 2 Dec 2026**: `backend/coach.py` CONSENT, `set_consent`,
+`MONTH_LIMIT_USD` $5 a rider a month; the app's setup step 6 "Your coach", Settings › Your coach, and a "Turn on your
+coach" card on the Coach tab; `CoachConsentText` in `CoachView.swift`. What follows was the plan.) Was: backlog, part
+of step 5, before Maya or any other rider connects. Today the coach is turned on per rider from the server (`python -m backend ai --user N on|off`,
 `users.ai_personal`), and the privacy page's "AI transparency" section says riders withdraw by emailing us. Garmin's
 developer programme asks for explicit consent with an easy way to withdraw it. Build:
 - **Asking first:** before the coach is on, the app says what it receives (a summary of riding, plan, goal and

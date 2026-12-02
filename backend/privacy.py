@@ -41,12 +41,12 @@ and never used to train, evaluate or improve AI models.</p>
 <ul>
 <li>Rohv's numbers (your totals, bests, training load and plan) are worked out by Rohv's own code, not by AI.</li>
 <li>Rohv has an optional AI coach, written by Anthropic's Claude, that puts your riding into words and answers your
-questions. <b>It is off unless you ask for it.</b> It is only turned on with your explicit agreement, after you've been
-told what it receives.</li>
+questions. <b>It is off unless you turn it on.</b> Rohv first shows you what it receives, and it's on only once you
+agree; Rohv records when you agreed and to which words.</li>
 <li>When it's on, it receives a summary of your riding (including rides from Garmin and Apple Health), plan, goal and
 recovery: numbers and dates, never your GPS tracks, where you ride or your original files.</li>
-<li><b>You can withdraw at any time</b> by asking for the coach to be turned off ({contact}). It's turned off the same
-day, nothing more is sent, and Rohv keeps working without it.</li>
+<li><b>You can withdraw at any time</b> in the app (Settings › Your coach). It's off at once, nothing more is sent,
+and Rohv keeps working without it. You can also write to us ({contact}).</li>
 <li>Nothing from your data, including Garmin data, is used to train, evaluate or improve any AI model, by us or by
 Anthropic.</li>
 </ul>

@@ -1328,6 +1328,8 @@ struct CourseReport: Decodable {
 /// the engine), what it watches, ideas to ask, and the conversation. `on` is false until AI is on for the account.
 struct CoachHome: Decodable {
     let on: Bool
+    /// When it's off: whether the server could run it (so the Coach tab offers to turn it on).
+    let available: Bool?
     let why: String?
     let oneThing: CoachAdvice?
     let workingOn: [CoachAdvice]?
@@ -1339,6 +1341,25 @@ struct CoachHome: Decodable {
 }
 
 /// How much of today's and this week's coaching is used, as a share (never money), like Claude's usage meter.
+/// The coach is opt-in (2 Dec 2026): whether it's on for this rider, and the words to ask with (backend coach.CONSENT),
+/// shown as they are; agreeing sends back their id, which the server records.
+struct CoachConsent: Decodable {
+    struct Ask: Decodable {
+        let wording: String
+        let title: String
+        let lede: String
+        let lines: [String]
+        let withdraw: String
+        let yes: String
+        let no: String
+    }
+    let on: Bool
+    /// The server can run the coach (it has an AI key).
+    let available: Bool
+    let since: Double?
+    let ask: Ask
+}
+
 struct CoachUsage: Decodable, Hashable {
     struct Meter: Decodable, Hashable {
         let usedPct: Int
@@ -1537,6 +1558,16 @@ struct APIClient {
     // MARK: The coach you can ask anything (backend/coach_chat.py)
 
     func coachHome() async throws -> CoachHome { try await get("v1/coach") }
+
+    func coachConsent() async throws -> CoachConsent { try await get("v1/coach/consent") }
+
+    /// Turn the coach on (agreeing to the words with this id) or off (at once).
+    func setCoachConsent(on: Bool, wording: String? = nil) async throws -> CoachConsent {
+        var b: [String: Any] = ["on": on]
+        if let wording { b["wording"] = wording }
+        let body = try JSONSerialization.data(withJSONObject: b)
+        return try Self.decoder.decode(CoachConsent.self, from: await send(request("PUT", "v1/coach/consent", body: body)))
+    }
 
     /// Ask the coach; the answer arrives "working" and is read with `coachMessages(after:)` until it's done.
     func coachAsk(_ text: String, rideId: String? = nil) async throws -> CoachAsked {

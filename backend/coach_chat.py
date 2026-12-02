@@ -746,9 +746,16 @@ class CoachChat:
             pct = 100 if limit <= 0 else min(100, round(used / limit * 100))
             out[key] = {"used_pct": pct, "resets_at": resets.isoformat(),
                         "resets": ("at midnight" if key == "day" else "Monday")}
-        full = out["day"]["used_pct"] >= 100 or out["week"]["used_pct"] >= 100
+        # The whole coach's month (coach.MONTH_LIMIT_USD: ride words, briefs, reviews and chat together).
+        month0 = day0.replace(day=1)
+        month_used = self.coach.month_spent(uid, now.timestamp())
+        out["month"] = {"used_pct": min(100, round(month_used / coach_mod.MONTH_LIMIT_USD * 100)),
+                        "resets_at": (month0 + timedelta(days=32)).replace(day=1).isoformat(), "resets": "on the 1st"}
+        full = any(out[k]["used_pct"] >= 100 for k in ("day", "week", "month"))
         out["limited"] = full
-        if out["week"]["used_pct"] >= 100:
+        if out["month"]["used_pct"] >= 100:
+            out["line"] = "You've used this month's coaching. It resets on the 1st."
+        elif out["week"]["used_pct"] >= 100:
             out["line"] = "You've used this week's coaching. It resets on Monday."
         elif out["day"]["used_pct"] >= 100:
             out["line"] = "You've used today's coaching. It resets at midnight."
@@ -1131,7 +1138,8 @@ class CoachChat:
         """The Coach screen: the one thing, the advice being followed, what the coach watches (engine numbers), ideas
         to ask, and the conversation."""
         if not self.coach.allowed(uid):
-            return {"on": False, "why": "The coach uses an AI service, so it's off until you turn on AI for your account."}
+            return {"on": False, "available": self.coach.available(),
+                    "why": "The coach is off. Turn it on to have your riding put into words and to ask it anything."}
         rider = Rider(self.be, uid)
         advice = self.advice_list(uid, rider)
         watching = []

@@ -332,6 +332,9 @@ MIGRATIONS = [
     ("users", "zone2", "TEXT"),         # the rider's own zone 2 range, "126-138"; NULL is worked out (zone2.py)
     ("users", "brief_at", "TEXT"),      # the morning brief's time, "HH:MM" in the rider's time zone; NULL is 06:00
     ("ride_feel", "under", "TEXT"),     # a hard ride whose main reps were under its targets: JSON {"w", "target"}
+    ("users", "ai_consent_at", "REAL"),      # when the rider turned the coach on in the app (opt-in, coach.CONSENT)
+    ("users", "ai_consent_wording", "TEXT"),  # the id of the words they agreed to
+    ("users", "ai_off_at", "REAL"),          # when they last turned it off
 ]
 
 

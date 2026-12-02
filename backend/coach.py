@@ -30,6 +30,32 @@ log = logging.getLogger("uvicorn.error")
 
 MODEL = "claude-sonnet-5-5"   # Claude Sonnet 5.5 since 24 Nov 2026 (was Opus 5.5): half the price, Neelay's call on cost
 PRICE_PER_MTOK = {"input": 2.00, "output": 10.00, "cache_read": 0.10, "cache_write": 2.50}   # Claude Sonnet 5.5
+
+# Every rider's coach, all of it (ride words, briefs, reviews, chat), per calendar month in their time zone (2 Dec
+# 2026). Neelay's own coach cost about $1 in November; at the cap the coach goes quiet until the 1st and the engine's
+# words stay.
+MONTH_LIMIT_USD = 5.00
+
+# The coach is opt-in (2 Dec 2026): off until the rider agrees to this, which is shown to them as it is here and
+# recorded with its id. Garmin's developer programme asks for explicit consent before AI processes Garmin data, with
+# an easy way to withdraw it; the privacy page (backend/privacy.py, "AI transparency") says the same. Change the id
+# whenever the words change what the rider agrees to.
+CONSENT = {
+    "wording": "coach-2026-12-02",
+    "title": "Your coach",
+    "lede": "Rohv's coach puts your riding into words and answers your questions, like a good coach would. "
+            "It's written by Claude, an AI made by Anthropic.",
+    "lines": [
+        "It reads a summary of your riding, plan, goal and recovery: numbers and dates, including rides from Garmin "
+        "and Apple Health.",
+        "It never gets your GPS tracks, where you ride, or your original files.",
+        "Nothing from your data is used to train, evaluate or improve any AI model, by us or by Anthropic.",
+        "Your numbers are always worked out by Rohv's own code. The coach only puts them into words.",
+    ],
+    "withdraw": "Turn it off any time in Settings. Nothing more is sent, and Rohv keeps working without it.",
+    "yes": "Turn on the coach",
+    "no": "Not now",
+}
 KEY_FILE = os.path.expanduser(os.environ.get("KOVA_ANTHROPIC_KEY_FILE", "~/.config/kova/anthropic_api_key"))
 PROMPT_VERSION = 3           # bump when the instructions change, so saved stories are written again
 
@@ -204,6 +230,60 @@ class Coach:
         with self.lock:
             self.db.execute("UPDATE users SET ai_personal = ? WHERE id = ?", (1 if on else 0, user_id))
 
+    # --- the rider's consent (opt-in, 2 Dec 2026) ---------------------------------------------------------
+    def available(self) -> bool:
+        """Whether this server can run the coach at all (it has an API key)."""
+        return self._client is not None or api_key() is not None
+
+    def consent(self, user_id: int) -> dict:
+        """Whether the coach is on for this rider, since when and to which words, and the words to ask with."""
+        with self.lock:
+            row = self.db.execute("SELECT ai_personal, ai_consent_at, ai_consent_wording, ai_off_at FROM users "
+                                  "WHERE id = ?", (user_id,)).fetchone()
+        return {"on": bool(row and row["ai_personal"]), "available": self.available(),
+                "since": row["ai_consent_at"] if row else None, "wording": row["ai_consent_wording"] if row else None,
+                "off_at": row["ai_off_at"] if row else None, "ask": CONSENT}
+
+    def set_consent(self, user_id: int, on: bool, wording: Optional[str] = None) -> dict:
+        """The rider turns the coach on (agreeing to CONSENT, whose id they send back) or off. Off takes effect at
+        once: allowed() is checked before every call, so nothing more is sent."""
+        if on:
+            if wording != CONSENT["wording"]:
+                raise ValueError("Those words have changed. Open the coach again to read what it receives.")
+            if not self.available():
+                raise ValueError("The coach isn't available on this server yet.")
+            with self.lock:
+                self.db.execute("UPDATE users SET ai_personal = 1, ai_consent_at = ?, ai_consent_wording = ?, "
+                                "ai_off_at = NULL WHERE id = ?", (time.time(), wording, user_id))
+        else:
+            with self.lock:
+                self.db.execute("UPDATE users SET ai_personal = 0, ai_off_at = ? WHERE id = ?", (time.time(), user_id))
+        return self.consent(user_id)
+
+    # --- the monthly cap ------------------------------------------------------------------------------------
+    def month_start(self, user_id: int, now: Optional[float] = None) -> "datetime":
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        with self.lock:
+            row = self.db.execute("SELECT tz FROM users WHERE id = ?", (user_id,)).fetchone()
+        try:
+            tz = ZoneInfo(row["tz"]) if row and row["tz"] else ZoneInfo("America/Toronto")
+        except Exception:
+            tz = ZoneInfo("America/Toronto")
+        t = datetime.fromtimestamp(now if now is not None else time.time(), tz)
+        return t.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+    def month_spent(self, user_id: int, now: Optional[float] = None) -> float:
+        """What this rider's coach has cost this calendar month, every kind of call."""
+        start = self.month_start(user_id, now).timestamp()
+        with self.lock:
+            row = self.db.execute("SELECT COALESCE(SUM(cost_usd), 0) AS usd FROM coach_usage WHERE user_id = ? AND at >= ?",
+                                  (user_id, start)).fetchone()
+        return row["usd"]
+
+    def within_month(self, user_id: int) -> bool:
+        return self.month_spent(user_id) < MONTH_LIMIT_USD
+
     def client(self):
         if self._client is None:
             import anthropic
@@ -225,6 +305,8 @@ class Coach:
         if row and row["input_hash"] == h:
             out = json.loads(row["output"])
             return out if out.get("ok") else None
+        if not self.within_month(user_id):   # the month's coaching is used: the engine's words stay until the 1st
+            return None
         if wait:
             return self._write(user_id, key, h, facts)
         with self._plock:

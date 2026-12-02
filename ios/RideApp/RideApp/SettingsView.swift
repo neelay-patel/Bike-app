@@ -28,6 +28,8 @@ struct SettingsView: View {
 
                     HomeSetting()
 
+                    CoachOnOffCard()
+
                     CoachSettingsCard()
 
                     if WatchSessions.supported { WatchSettingsCard() }
