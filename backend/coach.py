@@ -41,20 +41,19 @@ MONTH_LIMIT_USD = 5.00
 # an easy way to withdraw it; the privacy page (backend/privacy.py, "AI transparency") says the same. Change the id
 # whenever the words change what the rider agrees to.
 CONSENT = {
-    "wording": "coach-2026-12-02",
-    "title": "Your coach",
-    "lede": "Rohv's coach puts your riding into words and answers your questions, like a good coach would. "
-            "It's written by Claude, an AI made by Anthropic.",
+    "wording": "coach-2026-12-02b",   # a new id whenever these words change: a rider agrees to the words they read
+    "title": "Meet your coach",
+    "lede": "Want to get faster, go further, or just keep up with the group? Your coach reads every ride, explains "
+            "what it means, plans your week towards your goal, and answers anything you ask.",
     "lines": [
-        "It reads a summary of your riding, plan, goal and recovery: numbers and dates, including rides from Garmin "
-        "and Apple Health.",
-        "It never gets your GPS tracks, where you ride, or your original files.",
-        "Nothing from your data is used to train, evaluate or improve any AI model, by us or by Anthropic.",
-        "Your numbers are always worked out by Rohv's own code. The coach only puts them into words.",
+        "Powered by Claude, from Anthropic.",
+        "It sees the numbers from your rides (Garmin and Apple Health too), your plan, goal and recovery. "
+        "Never your maps or where you ride.",
+        "Your data never trains any AI.",
     ],
-    "withdraw": "Turn it off any time in Settings. Nothing more is sent, and Rohv keeps working without it.",
-    "yes": "Turn on the coach",
-    "no": "Not now",
+    "withdraw": "Off any time in Settings.",
+    "yes": "Turn on my coach",
+    "no": "Maybe later",
 }
 KEY_FILE = os.path.expanduser(os.environ.get("KOVA_ANTHROPIC_KEY_FILE", "~/.config/kova/anthropic_api_key"))
 PROMPT_VERSION = 3           # bump when the instructions change, so saved stories are written again

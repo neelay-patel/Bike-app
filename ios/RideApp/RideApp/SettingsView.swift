@@ -202,12 +202,12 @@ struct HomeSetting: View {
                         .font(Theme.text(13)).foregroundStyle(Theme.inkMuted)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
-                    Text("Not known yet: ride from home a few times, or set it.").font(Theme.text(14)).foregroundStyle(Theme.inkMuted)
+                    Text("Not known yet. Rohv learns it from where your rides start, or you can set it now.").font(Theme.text(14)).foregroundStyle(Theme.inkMuted)
                 }
             } else if error == nil {
                 ProgressView().controlSize(.small)
             }
-            Text("Used for routes from home, your home loop, and the part of a ride card that's hidden near home.")
+            Text("Used to plan routes from your door, spot your home loop, and hide the map around your home on ride cards.")
                 .font(Theme.text(12)).foregroundStyle(Theme.label)
                 .fixedSize(horizontal: false, vertical: true)
             if changing {

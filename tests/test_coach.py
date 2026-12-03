@@ -154,7 +154,8 @@ def test_the_coach_is_off_until_the_rider_agrees_to_the_words_shown(env):
     got = client.get("/v1/coach/consent").json()
     assert got["on"] is False and got["available"] is True
     ask = got["ask"]
-    assert "Claude" in ask["lede"] and any("GPS" in line for line in ask["lines"]) and "Settings" in ask["withdraw"]
+    words = " ".join([ask["lede"], *ask["lines"]])
+    assert "Claude" in words and "Garmin" in words and "Never your maps" in words and "Settings" in ask["withdraw"]
     # Old or missing words aren't consent
     assert client.put("/v1/coach/consent", json={"on": True}).status_code == 409
     assert client.put("/v1/coach/consent", json={"on": True, "wording": "coach-old"}).status_code == 409

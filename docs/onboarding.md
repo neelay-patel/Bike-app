@@ -56,3 +56,13 @@ maps beyond Ontario, a domain, push notifications.
   the welcome; Apple Health's history import resumes at the next launch and keeps going briefly in the background;
   this phone's Apple Health state is forgotten when another account signs in. Debug builds: `-onboardingStep N`.
 - **Not yet:** Garmin sign-in (Starter tier; waiting on Garmin's approval), TestFlight, AI consent and a total cap.
+
+## Reworked, 2 Dec 2026 (setup-flow page: https://claude.ai/artifact/PrwsqfW7vJRSsq26mbQnwS)
+- **Seven steps:** welcome ("Your riding, in full colour.", fading in once the opening has gone; `openingDone`),
+  **All your effort, together** (new: what each device caught, joined up), devices, connect (Garmin Connect sign-in
+  as in Settings), import, make it yours ("your rider", never "avatar"), the coach (opt-in; its words are
+  `coach.CONSENT`, a new `wording` id whenever they change). The old "first card" step is gone.
+- **Goal invitation** (`GoalInvite` in `GoalFlow.swift`): once, the first time a rider without a goal opens Coach
+  or You (`goalInvite.shown`).
+- **Voice:** friendly and a little playful, every fact kept; data should feel like a superpower, never clinical.
+- **Not yet:** the iPhone's own sign-in prompt names the app "RideApp" (its product name).

@@ -142,12 +142,13 @@ struct SignInConnectButton: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.webAuthenticationSession) private var webAuthenticationSession
     let connection: Connection
+    var title: String? = nil   // setup says "Sign in with Garmin"; Settings, "Connect Garmin Connect"
     @State private var working = false
 
     struct Refused: LocalizedError { let errorDescription: String? }
 
     var body: some View {
-        Button(working ? "Connecting…" : "Connect \(connection.name)") {
+        Button(working ? "Connecting…" : (title ?? "Connect \(connection.name)")) {
             Task {
                 working = true
                 await model.run("Couldn't connect \(connection.name)") {

@@ -23,7 +23,7 @@ struct RiderCardSection: View {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }
                 .disabled(!riderCard.isLoaded)
-                Button(hasAvatar ? "Edit avatar" : "Make avatar") { builder = hasAvatar ? .full : .quick }
+                Button(hasAvatar ? "Edit your rider" : "Dress your rider") { builder = hasAvatar ? .full : .quick }
             }
             .buttonStyle(SecondaryButton())
             .lineLimit(1)
@@ -337,8 +337,8 @@ private struct MakeAvatarPrompt: View {
         HStack(spacing: 14) {
             Image(systemName: "person.crop.circle.badge.plus").font(.system(size: 30)).foregroundStyle(Theme.cobalt)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Make your avatar").font(Theme.text(16, .semibold)).foregroundStyle(Theme.ink)
-                Text("A few quick questions. It goes on your rider card and behind your ride cards.")
+                Text("Dress your rider").font(Theme.text(16, .semibold)).foregroundStyle(Theme.ink)
+                Text("A few quick questions. The little you that rides on your rider card and every ride card.")
                     .font(Theme.text(13)).foregroundStyle(Theme.inkMuted).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
@@ -400,7 +400,7 @@ struct AvatarBuilder: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Theme.ground.ignoresSafeArea())
-            .navigationTitle(quick && !showAll ? "Make your avatar" : "Your avatar")
+            .navigationTitle(quick && !showAll ? "Dress your rider" : "Your rider")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

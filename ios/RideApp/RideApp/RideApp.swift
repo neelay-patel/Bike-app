@@ -64,6 +64,7 @@ struct RideApp: App {
                         }
                 } else {
                     OnboardingView { onboarded = true }
+                        .environment(\.openingDone, !opening)
                         .environmentObject(model)
                         .environmentObject(health)
                 }
@@ -288,6 +289,11 @@ struct ContentView: View {
     /// How many times each tab has been opened: its cards arrive again, and its charts draw in again, each time.
     @State private var visits: [Int: Int] = [:]
     @ObservedObject private var coach = CoachNotifier.shared
+    /// The goal invitation, once: the first time a rider without a goal opens Coach or You (2 Dec 2026).
+    @AppStorage("goalInvite.shown") private var goalInvited = false
+    @State private var inviting = false
+    @State private var startGoal = false
+    @State private var settingGoal = false
 
     var body: some View {
         // Efforts · Coach · You · Routes (27 Nov 2026, canvas "Third pass"). Sources lives behind the gear on You.
@@ -303,7 +309,17 @@ struct ContentView: View {
             RoutesView().tabItem { Label("Routes", systemImage: "point.topleft.down.to.point.bottomright.curvepath") }.tag(3)
                 .environment(\.tabVisit, visits[3] ?? 0)
         }
-        .onChange(of: tab) { _, t in visits[t, default: 0] += 1 }
+        .onChange(of: tab) { _, t in
+            visits[t, default: 0] += 1
+            if (t == 1 || t == 2) && !goalInvited && model.loadedAt != nil && model.goal == nil && model.today?.goal == nil {
+                goalInvited = true
+                inviting = true
+            }
+        }
+        .sheet(isPresented: $inviting, onDismiss: { if startGoal { startGoal = false; settingGoal = true } }) {
+            GoalInvite { startGoal = true }
+        }
+        .sheet(isPresented: $settingGoal) { GoalFlow().environmentObject(model) }
         .tint(Theme.cobalt)
         .font(Theme.text())
         .foregroundStyle(Theme.ink)

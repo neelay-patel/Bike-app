@@ -3,15 +3,28 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 // MARK: - Onboarding a new rider (30 Nov 2026; canvas "Eighth pass"; docs/onboarding.md)
-// Seven steps from download to the first ride card: Sign in with Apple, what you ride with, bringing rides in
-// (each source its own way, said plainly), importing, making it yours, the coach (opt-in, 2 Dec 2026), the first card. Every step but the
-// first can be skipped. Riders who were already signed in (the developer) never see it.
+// Seven steps (2 Dec 2026): Sign in with Apple, all your effort together (why it's worth it), what you ride with,
+// bringing rides in (each source its own way, said plainly), importing, making it yours, the coach (opt-in). Then
+// straight into the app; the first visit to Coach or You invites a goal (GoalInvite). Every step but the first can
+// be skipped. Riders who were already signed in (the developer) never see it.
 
 enum Onboarding {
     static let doneKey = "onboarding.done"
     static let devicesKey = "onboarding.devices"
     /// Garmin's own page for asking for your data (the export file with every ride).
     static let garminExport = URL(string: "https://www.garmin.com/en-US/account/datamanagement/exportdata/")!
+    /// "In full colour": the ribbon's colours, summit yellow first.
+    static let fullColour = LinearGradient(colors: [Theme.stripes[3], Theme.stripes[1], Theme.stripes[0], Theme.stripes[4]],
+                                           startPoint: .leading, endPoint: .trailing)
+}
+
+/// Whether the opening screen has gone (RideApp), so the welcome's tagline arrives where it can be seen.
+private struct OpeningDoneKey: EnvironmentKey { static let defaultValue = true }
+extension EnvironmentValues {
+    var openingDone: Bool {
+        get { self[OpeningDoneKey.self] }
+        set { self[OpeningDoneKey.self] = newValue }
+    }
 }
 
 /// What a rider says they ride with; the connect step fits them.
@@ -33,11 +46,11 @@ enum RideDevice: String, CaseIterable, Identifiable {
     var detail: String {
         switch self {
         case .appleWatch: "Rides, heart rate, recovery"
-        case .garmin: "Watch or Edge"
-        case .zwift: "Indoor rides, power"
-        case .trainer: "Through Zwift or the Watch"
+        case .garmin: "Watch or bike computer"
+        case .zwift: "Indoor rides and power"
+        case .trainer: "Its power, via Zwift or Watch"
         case .wahoo: "Coming later"
-        case .phone: "Apple Health only"
+        case .phone: "What's in Apple Health"
         }
     }
 
@@ -77,13 +90,13 @@ struct OnboardingView: View {
         Group {
             switch step {
             case 1: WelcomeStep { step = 2 }
-            case 2: DevicesStep(selected: Binding(get: { devices }, set: { devicesRaw = $0.map(\.rawValue).sorted().joined(separator: ",") }),
-                                next: { step = 3 })
-            case 3: ConnectStep(devices: devices, next: { step = 4 })
-            case 4: ImportStep(next: { step = 5 })
-            case 5: RiderStep(next: { step = 6 })
-            case 6: CoachStep(next: { step = 7 })
-            default: FirstCardStep(finish: finish)
+            case 2: IntroStep { step = 3 }
+            case 3: DevicesStep(selected: Binding(get: { devices }, set: { devicesRaw = $0.map(\.rawValue).sorted().joined(separator: ",") }),
+                                next: { step = 4 })
+            case 4: ConnectStep(devices: devices, next: { step = 5 })
+            case 5: ImportStep(next: { step = 6 })
+            case 6: RiderStep(next: { step = 7 })
+            default: CoachStep(next: finish)
             }
         }
         .animation(.easeInOut(duration: 0.25), value: step)
@@ -129,6 +142,9 @@ private struct WelcomeStep: View {
     @EnvironmentObject var health: HealthSync
     @State private var error: String?
     @State private var working = false
+    @State private var shown = 0
+    @Environment(\.openingDone) private var openingDone
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
@@ -137,9 +153,15 @@ private struct WelcomeStep: View {
                 Spacer()
                 RohvMark(size: 110)
                 RohvName(size: 56)
-                Text("Every device you ride with, in one ride. What it says about you, and what to do next.")
-                    .font(Theme.text(17)).foregroundStyle(Color(hex: 0xE2DADC)).multilineTextAlignment(.center)
-                    .frame(maxWidth: 300)
+                // The tagline arrives after the opening screen has gone: "in full colour" in the ribbon's colours.
+                VStack(spacing: 2) {
+                    Text("Your riding,").foregroundStyle(Color(hex: 0xE2DADC)).opacity(shown >= 1 ? 1 : 0)
+                        .offset(y: shown >= 1 ? 0 : 8)
+                    Text("in full colour.").foregroundStyle(Onboarding.fullColour).opacity(shown >= 2 ? 1 : 0)
+                        .offset(y: shown >= 2 ? 0 : 8)
+                }
+                .font(Theme.heading(34)).multilineTextAlignment(.center)
+                .accessibilityElement(children: .combine)
                 Spacer()
                 SignInWithAppleButton(.signIn) { request in
                     request.requestedScopes = [.fullName]   // never the email: Kova doesn't need it
@@ -152,12 +174,25 @@ private struct WelcomeStep: View {
                 if let error {
                     Text(error).font(Theme.text(13)).foregroundStyle(Color(hex: 0xF2A3B8)).multilineTextAlignment(.center)
                 }
-                (Text("Your rides are yours: never sold, never shown to anyone you don't choose. ")
+                (Text("Your rides are yours. We never sell them, and no one sees them unless you choose. ")
                     + Text("[Privacy](\(ServerConfig.privacyURL.absoluteString))").underline())
                     .font(Theme.text(13)).foregroundStyle(Theme.panelLabel).multilineTextAlignment(.center)
                     .tint(.white)
             }
             .padding(.horizontal, 20).padding(.bottom, 16)
+        }
+        .onAppear { if openingDone { reveal() } }
+        .onChange(of: openingDone) { _, done in if done { reveal() } }
+    }
+
+    private func reveal() {
+        guard shown == 0 else { return }
+        if reduceMotion { shown = 2; return }
+        Task {
+            try? await Task.sleep(for: .milliseconds(250))
+            withAnimation(.easeOut(duration: 0.8)) { shown = 1 }
+            try? await Task.sleep(for: .milliseconds(650))
+            withAnimation(.easeOut(duration: 1.0)) { shown = 2 }
         }
     }
 
@@ -168,7 +203,7 @@ private struct WelcomeStep: View {
         case .success(let auth):
             guard let cred = auth.credential as? ASAuthorizationAppleIDCredential,
                   let data = cred.identityToken, let jwt = String(data: data, encoding: .utf8) else {
-                error = "Apple didn't send a sign-in. Try again."
+                error = "Apple didn't finish signing you in. Give it another go."
                 return
             }
             working = true
@@ -189,16 +224,72 @@ private struct WelcomeStep: View {
     }
 }
 
-// MARK: 2. What you ride with
+// MARK: 2. All your effort, together
+
+/// Why it's worth it, before any setup (2 Dec 2026): each device caught a piece of the ride; Rohv joins them up.
+/// On graphite like the welcome; the lines arrive one by one.
+private struct IntroStep: View {
+    let next: () -> Void
+    @State private var shown = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private let pieces: [(symbol: String, colour: Color, text: String)] = [
+        ("heart.fill", Theme.stripes[1], "Your watch felt every heartbeat."),
+        ("mountain.2.fill", Theme.stripes[3], "Your Garmin saw every climb."),
+        ("bolt.fill", Theme.stripes[0], "Your trainer counted every watt."),
+    ]
+
+    var body: some View {
+        ZStack {
+            Theme.panel.ignoresSafeArea()
+            VStack(alignment: .leading, spacing: 22) {
+                Spacer()
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("All your effort,").foregroundStyle(.white)
+                    Text("together.").foregroundStyle(Onboarding.fullColour)
+                }
+                .font(Theme.heading(46)).accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(Array(pieces.enumerated()), id: \.offset) { i, p in
+                        HStack(spacing: 14) {
+                            Image(systemName: p.symbol).font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.panel)
+                                .frame(width: 38, height: 38).background(p.colour, in: Circle())
+                                .accessibilityHidden(true)
+                            Text(p.text).font(Theme.text(18, .medium)).foregroundStyle(.white)
+                        }
+                        .opacity(shown > i ? 1 : 0).offset(x: shown > i ? 0 : -16)
+                    }
+                }
+                Text("Rohv joins them up, so you finally see the whole of what you did, and what you could do next.")
+                    .font(Theme.text(17)).foregroundStyle(Color(hex: 0xE2DADC)).fixedSize(horizontal: false, vertical: true)
+                    .opacity(shown > 3 ? 1 : 0)
+                Spacer()
+                Button("Bring it all together", action: next).buttonStyle(PrimaryButton()).frame(maxWidth: .infinity)
+                    .opacity(shown > 3 ? 1 : 0)
+            }
+            .padding(.horizontal, 24).padding(.bottom, 16)
+        }
+        .task {
+            if reduceMotion { shown = 4; return }
+            try? await Task.sleep(for: .milliseconds(400))
+            for i in 1...4 {
+                withAnimation(.spring(response: 0.5, dampingFraction: 0.85)) { shown = i }
+                try? await Task.sleep(for: .milliseconds(i < 3 ? 550 : 700))
+            }
+        }
+    }
+}
+
+// MARK: 3. What you ride with
 
 private struct DevicesStep: View {
     @Binding var selected: Set<RideDevice>
     let next: () -> Void
 
     var body: some View {
-        StepScreen(n: 2) {
+        StepScreen(n: 3) {
             Text("What do you ride with?").font(Theme.heading(34)).foregroundStyle(Theme.ink)
-            Text("Pick everything. Rohv joins them into one ride: the route from one, heart rate from another, power from the trainer.")
+            Text("Tap everything you use. Rohv stitches them into one ride: the map from one, heart rate from another, power from the trainer.")
                 .font(Theme.text(15)).foregroundStyle(Theme.inkSoft)
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
                 ForEach(RideDevice.allCases) { d in
@@ -229,11 +320,12 @@ private struct DevicesStep: View {
     }
 }
 
-// MARK: 3. Bring rides in
+// MARK: 4. Bring rides in
 
 private struct ConnectStep: View {
     let devices: Set<RideDevice>
     let next: () -> Void
+    @EnvironmentObject var model: AppModel
     @EnvironmentObject var health: HealthSync
     @State private var picking = false
     @State private var fileState: String?
@@ -244,19 +336,15 @@ private struct ConnectStep: View {
     private var zwift: Bool { devices.contains(.zwift) || devices.contains(.trainer) }
 
     var body: some View {
-        StepScreen(n: 3) {
-            Text("Bring your rides in").font(Theme.heading(34)).foregroundStyle(Theme.ink)
-            if garmin {
-                card("Garmin", tag: "NEW RIDES", tagColor: Theme.sand,
-                     text: "Sign in with Garmin and every ride from your watch arrives on its own, with the map, heart rate and climbing. It's waiting on Garmin's approval; until then, your rides come through Apple Health below.") {
-                    Text("Sign in with Garmin · coming soon").font(Theme.text(15, .medium)).foregroundStyle(Theme.inkMuted)
-                        .frame(maxWidth: .infinity, minHeight: 44).overlay(Capsule().stroke(Theme.line))
-                }
-            }
+        StepScreen(n: 4) {
+            Text("Let's bring your rides in").font(Theme.heading(34)).foregroundStyle(Theme.ink)
+            Text("A tap or two for each. You can add more any time from the gear on You.")
+                .font(Theme.text(15)).foregroundStyle(Theme.inkSoft)
+            if garmin { garminCard }
             if zwift {
-                card("Zwift", tag: garmin ? "THROUGH GARMIN" : "THROUGH APPLE HEALTH", tagColor: Theme.cobaltSoft,
-                     text: garmin ? "In Zwift: Settings › Connections › Garmin. Your trainer rides then reach Garmin with their power, and Rohv with them."
-                                  : "In Zwift: Settings › Connections › Apple Health. Rides arrive with their distance and time; power needs Garmin or an Apple Watch.") { EmptyView() }
+                card("Zwift", tag: garmin ? "VIA GARMIN" : "VIA APPLE HEALTH", tagColor: Theme.cobaltSoft,
+                     text: garmin ? "One switch in Zwift: Settings › Connections › Garmin. Your indoor rides then travel to Garmin, power and all, and on to Rohv."
+                                  : "One switch in Zwift: Settings › Connections › Apple Health. Your indoor rides arrive with distance and time. For power too, connect Garmin or ride with an Apple Watch.") { EmptyView() }
             }
             card("Apple Health", tag: health.isConnected ? "CONNECTED" : "ON THIS PHONE",
                  tagColor: health.isConnected ? Theme.sand : Theme.surfaceSelected, text: healthText) {
@@ -271,13 +359,13 @@ private struct ConnectStep: View {
                 }
             }
             if garmin {
-                card("Your Garmin history", tag: "ONCE", tagColor: Theme.surfaceSelected,
-                     text: "Garmin's sign-in sends new rides only. For the ones before, ask Garmin for your data (it emails a file, usually within a day or two), then add it here. Zwift's rides are in it too.") {
+                card("Your older Garmin rides", tag: "ONE-OFF", tagColor: Theme.surfaceSelected,
+                     text: "Signing in brings new rides only. For the ones before, ask Garmin for your data: they email you a file, usually within a day or two. Add it here and your whole history joins in, Zwift rides too.") {
                     VStack(spacing: 8) {
-                        Link("How to get your Garmin file", destination: Onboarding.garminExport)
-                            .font(Theme.text(15, .medium)).frame(maxWidth: .infinity, minHeight: 44)
+                        Link("Ask Garmin for my file", destination: Onboarding.garminExport)
+                            .font(Theme.text(15, .medium)).foregroundStyle(Theme.cobalt).frame(maxWidth: .infinity, minHeight: 44)
                             .overlay(Capsule().stroke(Theme.line))
-                        Button(uploading ? "Sending…" : "Add the file") { picking = true }
+                        Button(uploading ? "Sending…" : "Add my Garmin file") { picking = true }
                             .buttonStyle(SecondaryButton()).frame(maxWidth: .infinity).disabled(uploading)
                         if let fileState { Text(fileState).font(Theme.text(13)).foregroundStyle(Theme.inkSoft) }
                     }
@@ -285,17 +373,38 @@ private struct ConnectStep: View {
             }
         } foot: {
             Button("Next", action: next).buttonStyle(PrimaryButton()).frame(maxWidth: .infinity)
-            Button("Skip for now", action: next).font(Theme.text(14)).foregroundStyle(Theme.inkMuted)
+            Button("I'll do this later", action: next).font(Theme.text(14)).foregroundStyle(Theme.inkMuted)
         }
+        .task { if model.connections.isEmpty { await model.refresh() } }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.zip, UTType(filenameExtension: "fit") ?? .data]) { result in
             if case .success(let url) = result { Task { await send(url) } }
         }
     }
 
+    /// Garmin Connect (2 Dec 2026): the rider signs in on Garmin's own page, and new rides are pushed from then on.
+    /// Named "Garmin Connect" with its tile (Garmin's brand rules), as in Settings.
+    @ViewBuilder private var garminCard: some View {
+        let c = model.connections.first { $0.provider == "garmin" }
+        let on = c?.state == "connected"
+        card("Garmin Connect", icon: "GarminConnect", tag: on ? "CONNECTED" : "NEW RIDES", tagColor: Theme.sand,
+             text: on ? "You're in. Every ride you save on your Garmin from now on finds its own way here."
+                      : "Sign in with Garmin and every ride you finish lands in Rohv by itself: the map, the climbing, heart rate and power.") {
+            if on {
+                Label("Connected", systemImage: "checkmark.circle.fill").font(Theme.text(15, .medium)).foregroundStyle(Theme.cobalt)
+            } else if let c, c.availability == "available" {
+                SignInConnectButton(connection: c, title: "Sign in with Garmin").frame(maxWidth: .infinity)
+                if let e = model.error { Text(e).font(Theme.text(13)).foregroundStyle(Theme.heart) }
+            } else {
+                Text("Garmin sign-in isn't open yet. Meanwhile, your rides can come through Apple Health below.")
+                    .font(Theme.text(13)).foregroundStyle(Theme.inkMuted)
+            }
+        }
+    }
+
     private var healthText: String {
-        if watch { return "Your rides with their route, heart rate and power, and your recovery numbers, two years back. New rides arrive on their own." }
-        if garmin || zwift { return "Garmin and Zwift can share rides with Apple Health (in Garmin Connect: More › Settings › Connected Apps › Apple Health). They arrive without a map or power, but on day one." }
-        return "Rides your phone or other apps saved to Apple Health."
+        if watch { return "Two years of rides, with their route, heart rate and any power, plus the numbers that show how you're recovering. New rides arrive by themselves. Rohv reads only those: never your sleep or other workouts." }
+        if garmin || zwift { return "No Apple Watch? Garmin and Zwift can copy rides into Apple Health, so some arrive today, without the map or power. In Garmin Connect: More › Settings › Connected Apps › Apple Health." }
+        return "Any rides your phone or other apps have saved to Apple Health, two years back."
     }
 
     private func send(_ url: URL) async {
@@ -305,16 +414,20 @@ private struct ConnectStep: View {
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
             try await APIClient().uploadGarminFile(url)
-            fileState = "Got it. Your Garmin rides are being added; they'll show as they arrive."
+            fileState = "Got it! Your older rides are on their way in; each one shows up as it lands."
         } catch {
             fileState = "Couldn't send it: \(error.localizedDescription)"
         }
     }
 
-    private func card<C: View>(_ title: String, tag: String, tagColor: Color, text: String,
+    private func card<C: View>(_ title: String, icon: String? = nil, tag: String, tagColor: Color, text: String,
                                @ViewBuilder action: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
+                if let icon {
+                    Image(icon).resizable().frame(width: 30, height: 30)
+                        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous)).accessibilityHidden(true)
+                }
                 Text(title).font(Theme.text(17, .semibold)).foregroundStyle(Theme.ink)
                 Spacer()
                 Text(tag).font(Theme.mono(10)).tracking(1.2).foregroundStyle(Theme.ink)
@@ -327,7 +440,7 @@ private struct ConnectStep: View {
     }
 }
 
-// MARK: 4. Importing
+// MARK: 5. Importing
 
 private struct ImportStep: View {
     let next: () -> Void
@@ -338,8 +451,8 @@ private struct ImportStep: View {
     private var added: Int { model.rides.filter { $0.hidden == nil }.count }
 
     var body: some View {
-        StepScreen(n: 4) {
-            Text("Bringing in your rides").font(Theme.heading(34)).foregroundStyle(Theme.ink)
+        StepScreen(n: 5) {
+            Text("Your rides are rolling in").font(Theme.heading(34)).foregroundStyle(Theme.ink)
             VStack(alignment: .leading, spacing: 10) {
                 MonoLabel("Rides so far", color: Theme.cobaltSoft)
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -358,11 +471,11 @@ private struct ImportStep: View {
             .padding(18).frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.cobalt, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             Text(added == 0 && health.progress == nil
-                 ? "Nothing yet. Rides show up here as each source sends them; Garmin's file can take a while."
-                 : "You can close Rohv. It picks up where it left off next time it opens.")
+                 ? "Nothing here yet, and that's fine. Rides appear as each source sends them, and a Garmin file can take a little while."
+                 : "No need to wait here. Close Rohv whenever you like; it carries on where it stopped next time you open it.")
                 .font(Theme.text(15)).foregroundStyle(Theme.inkSoft)
         } foot: {
-            Button("Meanwhile, make it yours", action: next).buttonStyle(PrimaryButton()).frame(maxWidth: .infinity)
+            Button("While that runs, make it yours", action: next).buttonStyle(PrimaryButton()).frame(maxWidth: .infinity)
         }
         .task {
             while !Task.isCancelled {
@@ -374,7 +487,7 @@ private struct ImportStep: View {
     }
 }
 
-// MARK: 5. Make it yours
+// MARK: 6. Make it yours
 
 private struct RiderStep: View {
     let next: () -> Void
@@ -384,19 +497,19 @@ private struct RiderStep: View {
     @State private var error: String?
 
     var body: some View {
-        StepScreen(n: 5) {
+        StepScreen(n: 6) {
             Text("Make it yours").font(Theme.heading(34)).foregroundStyle(Theme.ink)
             VStack(alignment: .leading, spacing: 6) {
-                MonoLabel("Your name on your rider card")
-                TextField("Your name", text: $name).textFieldStyle(.roundedBorder).font(Theme.text(17))
+                MonoLabel("What should we call you?")
+                TextField("Your first name", text: $name).textFieldStyle(.roundedBorder).font(Theme.text(17))
                     .textContentType(.givenName).submitLabel(.done)
             }
             HStack(spacing: 14) {
                 Image(systemName: "person.crop.circle.badge.plus").font(.system(size: 30)).foregroundStyle(Theme.cobalt)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Your avatar").font(Theme.text(16, .semibold)).foregroundStyle(Theme.ink)
-                    Text("On your rider card and behind every ride card.").font(Theme.text(13)).foregroundStyle(Theme.inkMuted)
-                    Button("Make your avatar ›") { building = true }.font(Theme.text(14, .semibold)).tint(Theme.cobalt)
+                    Text("Your rider").font(Theme.text(16, .semibold)).foregroundStyle(Theme.ink)
+                    Text("The little you that rides on your rider card and every ride card.").font(Theme.text(13)).foregroundStyle(Theme.inkMuted)
+                    Button("Dress my rider ›") { building = true }.font(Theme.text(14, .semibold)).tint(Theme.cobalt)
                 }
             }
             .padding(14).frame(maxWidth: .infinity, alignment: .leading).surfaceCard(radius: 16)
@@ -418,10 +531,10 @@ private struct RiderStep: View {
     }
 }
 
-// MARK: 6. Your coach (opt-in, 2 Dec 2026)
+// MARK: 7. Your coach (opt-in, 2 Dec 2026)
 
 /// The coach is off until the rider agrees to what it reads (backend coach.CONSENT). Skipped when the server can't run
-/// it; "Not now" leaves it off (Settings and the Coach tab can turn it on later).
+/// it; "Maybe later" leaves it off (Settings and the Coach tab can turn it on later).
 private struct CoachStep: View {
     let next: () -> Void
     @EnvironmentObject var model: AppModel
@@ -430,7 +543,7 @@ private struct CoachStep: View {
     @State private var error: String?
 
     var body: some View {
-        StepScreen(n: 6) {
+        StepScreen(n: 7) {
             if let c = consent { CoachConsentText(ask: c.ask) } else { ProgressView().padding(40) }
             if let error { Text(error).font(Theme.text(13)).foregroundStyle(Theme.heart) }
         } foot: {
@@ -455,38 +568,5 @@ private struct CoachStep: View {
         } catch {
             self.error = error.localizedDescription
         }
-    }
-}
-
-// MARK: 7. Your first card
-
-private struct FirstCardStep: View {
-    let finish: () -> Void
-    @EnvironmentObject var model: AppModel
-    @StateObject private var card = CardRenderer()
-    @State private var goal = false
-
-    private var latest: RideSummary? { model.rides.first { $0.hidden == nil && ($0.effort == nil || $0.effort == $0.rideId) } }
-
-    var body: some View {
-        StepScreen(n: 7) {
-            Text(latest == nil ? "Your first card is on its way" : "Your first card").font(Theme.heading(34)).foregroundStyle(Theme.ink)
-            if let ride = latest {
-                RideCard(renderer: card, rideId: ride.rideId, entrance: true)
-            } else {
-                Text("It appears in Efforts as soon as a ride arrives: from Apple Health, Garmin's file, or your next ride.")
-                    .font(Theme.text(15)).foregroundStyle(Theme.inkSoft)
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Want a plan?").font(Theme.text(16, .semibold)).foregroundStyle(Theme.ink)
-                Text("Say what you're after in your own words. The coach builds your week around the riding you already do.")
-                    .font(Theme.text(13)).foregroundStyle(Theme.inkMuted)
-                Button("Set a goal ›") { goal = true }.font(Theme.text(14, .semibold)).tint(Theme.cobalt)
-            }
-            .padding(14).frame(maxWidth: .infinity, alignment: .leading).surfaceCard(radius: 16)
-        } foot: {
-            Button("Start riding with Rohv", action: finish).buttonStyle(PrimaryButton()).frame(maxWidth: .infinity)
-        }
-        .sheet(isPresented: $goal) { GoalFlow().environmentObject(model) }
     }
 }

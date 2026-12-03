@@ -477,3 +477,29 @@ enum GoalText {
 
 // MARK: - On the You tab
 
+
+
+/// The goal invitation (2 Dec 2026), shown once: the first time a rider without a goal opens Coach or You. It took
+/// the place of setup's last step. "Set my goal" opens GoalFlow; "Not yet" leaves the quiet "Set a goal" cards.
+struct GoalInvite: View {
+    let start: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Image(systemName: "scope").font(.system(size: 22, weight: .semibold)).foregroundStyle(Theme.sand)
+                .frame(width: 48, height: 48).background(Theme.cobalt, in: Circle()).accessibilityHidden(true)
+            Text("Got something in your sights?").font(Theme.heading(34)).foregroundStyle(Theme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("A first century, a climb you want to own, keeping up on Saturdays… Tell your coach, and it plans your week around it.")
+                .font(Theme.text(16)).foregroundStyle(Theme.inkSoft).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button("Set my goal") { start(); dismiss() }.buttonStyle(PrimaryButton()).frame(maxWidth: .infinity)
+            Button("Not yet") { dismiss() }.font(Theme.text(14)).foregroundStyle(Theme.inkMuted).frame(maxWidth: .infinity)
+        }
+        .padding(24).padding(.top, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .presentationDetents([.medium])
+        .presentationBackground(Theme.ground)
+    }
+}
