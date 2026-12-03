@@ -97,6 +97,22 @@ def test_how_it_felt(env):
     assert n["feel"] == {"feel": "wrecked", "hurts": False}
 
 
+def test_an_id_from_before_a_merge_still_finds_the_ride(env):
+    """3 Dec 2026: the Watch's copy made the ride (id = its start); Garmin's, starting 4 s earlier, merged in a
+    minute later and the ride took Garmin's start as its id. The feel card and the notification still held the
+    Watch's id: the taps did nothing and the note spun."""
+    be, uid, client, _ = env
+    rid = ride_with_note(be, uid, client)
+    old = str(int(rid) + 4)
+    assert client.get(f"/v1/train/rides/{old}").json()["ride_id"] == rid
+    n = client.put(f"/v1/train/rides/{old}/feel", json={"feel": "good"}).json()
+    assert n["ride_id"] == rid and n["feel"] == {"feel": "good", "hurts": False}
+    assert client.get(f"/v1/rides/{old}").status_code == 200
+    assert be.current_ride_id(uid, rid) == rid
+    assert be.current_ride_id(uid, str(int(rid) - 3600)) is None      # nothing then: still no such ride
+    assert client.get(f"/v1/train/rides/{int(rid) - 3600}").status_code == 404
+
+
 def test_feel_shapes_the_next_days():
     w = week({"surges": "done"})
     wrecked = [{**r, "feel": "wrecked"} for r in rides((0, "surges"))]

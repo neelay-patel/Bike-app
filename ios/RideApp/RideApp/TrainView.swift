@@ -985,8 +985,18 @@ struct RideNoteView: View {
                     if let error { Text(error).font(Theme.text(13)).foregroundStyle(Theme.heart) }
                 }
                 .padding(16)
+            } else if let error {
+                // A ride that couldn't be read (3 Dec 2026: a notification's ride had merged with another copy
+                // and spun here for good): say so, and let the rider try again.
+                VStack(spacing: 12) {
+                    Text("We couldn't open this ride.").font(Theme.text(17, .semibold)).foregroundStyle(Theme.ink)
+                    Text(error).font(Theme.text(13)).foregroundStyle(Theme.label).multilineTextAlignment(.center)
+                    Button("Try again") { self.error = nil; Task { await load() } }
+                        .font(Theme.text(15, .semibold)).foregroundStyle(Theme.cobalt).frame(minHeight: 44)
+                }
+                .padding(40).frame(maxWidth: .infinity)
             } else {
-                ProgressView().padding(40)
+                ProgressView().padding(40).frame(maxWidth: .infinity)
             }
         }
         .background(Theme.ground.ignoresSafeArea())

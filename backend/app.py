@@ -409,6 +409,7 @@ def create_app(backend: Optional[Backend] = None) -> FastAPI:
     def train_ride(ride_id: str, uid: int = Depends(user)):
         """After a ride: what you did, what it counted as and why, what it means for the goal, what's next, and
         one thing to try (constructive feedback from what the ride contained)."""
+        ride_id = be.current_ride_id(uid, ride_id) or ride_id   # an id from before a merge
         n = be.train_ride_note(uid, ride_id)
         if n is None:
             raise HTTPException(404, "No such ride")
@@ -418,6 +419,7 @@ def create_app(backend: Optional[Backend] = None) -> FastAPI:
     def ride_feel(ride_id: str, body: dict = Body(...), uid: int = Depends(user)):
         """{"feel": "easy" | "good" | "hard" | "wrecked", "hurts": false}: the one tap after a ride. It shapes the
         next days (something hurting: rest; wrecked: easy) and what the coach says."""
+        ride_id = be.current_ride_id(uid, ride_id) or ride_id   # an id from before a merge
         try:
             ok = be.set_ride_feel(uid, ride_id, str(body.get("feel")), bool(body.get("hurts")))
         except ValueError as exc:
@@ -536,6 +538,7 @@ def create_app(backend: Optional[Backend] = None) -> FastAPI:
     def ride_counts_as(ride_id: str, body: dict = Body(...), uid: int = Depends(user)):
         """{"session_id": "..."} counts the ride as that session; {"session_id": null} as none. Rides are
         otherwise counted automatically, by what they contained (rideengine/analysis/train.py)."""
+        ride_id = be.current_ride_id(uid, ride_id) or ride_id   # an id from before a merge
         if not be.count_ride_as(uid, ride_id, body.get("session_id")):
             raise HTTPException(404, "No such ride or session")
         return {"ride_id": ride_id, "session_id": body.get("session_id")}
@@ -543,6 +546,7 @@ def create_app(backend: Optional[Backend] = None) -> FastAPI:
     @app.delete("/v1/plan/rides/{ride_id}/counts-as")
     def ride_counts_auto(ride_id: str, uid: int = Depends(user)):
         """Back to automatic counting for this ride."""
+        ride_id = be.current_ride_id(uid, ride_id) or ride_id   # an id from before a merge
         if not be.count_ride_as(uid, ride_id, None, automatic=True):
             raise HTTPException(404, "No such ride")
         return {"ride_id": ride_id, "automatic": True}
@@ -715,6 +719,7 @@ def create_app(backend: Optional[Backend] = None) -> FastAPI:
         """The ride's collectible card as one HTML page (360x640). fonts=local: the app supplies the
         font files. The route is cut around home. Whether the ride may be shared is in the ride's
         "use" (sources' terms); the app asks before sharing when it isn't cleared."""
+        ride_id = be.current_ride_id(uid, ride_id) or ride_id   # an id from before a merge
         if fonts not in ("google", "local") or not re.fullmatch(r"#[0-9A-Fa-f]{6}|transparent", background):
             raise HTTPException(400, "fonts must be google or local; background a #RRGGBB colour or transparent")
         html = be.card_html(uid, ride_id, fonts=fonts, background=background)
@@ -727,6 +732,7 @@ def create_app(backend: Optional[Backend] = None) -> FastAPI:
         """The effort (session) a ride belongs to, by the id of any of its rides: its parts, the false starts
         folded in, and each part's phases (warm-up, structured workout, own riding, pushes, pauses,
         cool-down) with a power/heart-rate series every 15 s and rule-based lines."""
+        ride_id = be.current_ride_id(uid, ride_id) or ride_id   # an id from before a merge
         e = be.effort(uid, ride_id)
         if e is None:
             raise HTTPException(404, "No such ride")
@@ -736,6 +742,7 @@ def create_app(backend: Optional[Backend] = None) -> FastAPI:
     def ride_profile(ride_id: str, uid: int = Depends(user)):
         """The ride page's profiles: every channel in 30-second steps, climbing so far, the track for the
         card's scrub dot, and the climbs, reps, phases, zone 2 and moments to tap (service.ride_profile)."""
+        ride_id = be.current_ride_id(uid, ride_id) or ride_id   # an id from before a merge
         p = be.ride_profile(uid, ride_id)
         if p is None:
             raise HTTPException(404, "No such ride")
@@ -743,6 +750,7 @@ def create_app(backend: Optional[Backend] = None) -> FastAPI:
 
     @app.get("/v1/rides/{ride_id}")
     def ride(ride_id: str, samples: bool = False, uid: int = Depends(user)):
+        ride_id = be.current_ride_id(uid, ride_id) or ride_id   # an id from before a merge
         r = be.ride(uid, ride_id)
         if r is None:
             raise HTTPException(404, "No such ride")

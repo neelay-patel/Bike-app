@@ -3071,6 +3071,23 @@ class Backend:
                 (end, start, user_id, start, end)).fetchone()
         return row["ride_id"] if row else None
 
+    def current_ride_id(self, user_id: int, ride_id: str) -> Optional[str]:
+        """The ride an id names now. A ride's id is its start, so when another device's copy merges in and
+        starts a few seconds earlier, the ride gets a new id; a screen, card or notification still holding the
+        old one finds the ride that took it in (3 Dec 2026: the Watch copy, then Garmin's 66 s later)."""
+        with self.lock:
+            if self.db.execute("SELECT 1 FROM rides WHERE user_id = ? AND ride_id = ?",
+                               (user_id, ride_id)).fetchone():
+                return ride_id
+            try:
+                t = float(ride_id)
+            except ValueError:
+                return None
+            row = self.db.execute(
+                "SELECT ride_id FROM rides WHERE user_id = ? AND start_t - 300 <= ? AND end_t >= ? "
+                "ORDER BY ABS(start_t - ?) LIMIT 1", (user_id, t, t, t)).fetchone()
+        return row["ride_id"] if row else None
+
 
 def _shape(points: list, n: int = 64) -> list[list[float]]:
     """A route's outline for thumbnails, in a unit square (x east, y south), like features.shape."""

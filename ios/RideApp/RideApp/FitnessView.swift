@@ -295,9 +295,13 @@ struct RideFeelCard: View {
     @AppStorage("efforts.feelAnswered") private var answered = ""   // "rideId|yyyy-MM-dd"
     @State private var note: TrainNote?
     @State private var saving = false
+    /// A tap that didn't save: said, not swallowed (3 Dec 2026: the taps did nothing, silently).
+    @State private var failed = false
 
     private var today: String { Date().formatted(.iso8601.year().month().day()) }
-    private var answeredHereToday: Bool { answered == "\(ride.rideId)|\(today)" }
+    private var answeredHereToday: Bool {
+        answered == "\(ride.rideId)|\(today)" || (note.map { answered == "\($0.rideId)|\(today)" } ?? false)
+    }
     private var show: Bool {
         guard let n = note else { return false }
         return n.feel == nil || answeredHereToday
@@ -343,6 +347,10 @@ struct RideFeelCard: View {
                 }
                 .buttonStyle(.plain)
             }
+            if failed {
+                Label("That didn't save. Tap again?", systemImage: "exclamationmark.circle")
+                    .font(Theme.text(13, .medium)).foregroundStyle(FitnessColors.worse)
+            }
             if n.feel == nil {
                 Text("Your answer shapes the next few days, and the watts of your hard sessions.")
                     .font(Theme.text(12)).foregroundStyle(Theme.label)
@@ -369,9 +377,13 @@ struct RideFeelCard: View {
         saving = true
         defer { saving = false }
         if let n = try? await APIClient().setFeel(ride.rideId, feel: f, hurts: hurts) {
+            failed = false
             withAnimation(.snappy) { note = n }
-            answered = "\(ride.rideId)|\(today)"
+            // The note's own id: the ride's id moves when another device's copy merges in.
+            answered = "\(n.rideId)|\(today)"
             await model.refresh()
+        } else {
+            withAnimation(.snappy) { failed = true }
         }
     }
 }
