@@ -86,13 +86,35 @@ struct RohvName: View {
     var color: Color = .white
     var body: some View {
         Text("rohv").font(Theme.text(size, .semibold)).tracking(-0.035 * size).foregroundStyle(color)
-            .accessibilityLabel("Rohv")
+            .accessibilityLabel("Rohv. Your riding, in full colour.")
+    }
+}
+
+/// Rohv's tagline (2 Dec 2026): "Your riding," then "in full colour." in the ribbon's colours, each rising as it
+/// fades in. `shown` is how many of the two lines are in. On the opening every launch, and on the welcome.
+struct RohvTagline: View {
+    var shown = 2
+    var size: CGFloat = 34
+
+    static let fullColour = LinearGradient(colors: [Theme.stripes[3], Theme.stripes[1], Theme.stripes[0], Theme.stripes[4]],
+                                           startPoint: .leading, endPoint: .trailing)
+
+    var body: some View {
+        VStack(spacing: 2) {
+            Text("Your riding,").foregroundStyle(Color(hex: 0xE2DADC))
+                .opacity(shown >= 1 ? 1 : 0).offset(y: shown >= 1 ? 0 : 8)
+            Text("in full colour.").foregroundStyle(Self.fullColour)
+                .opacity(shown >= 2 ? 1 : 0).offset(y: shown >= 2 ? 0 : 8)
+        }
+        .font(Theme.heading(size)).multilineTextAlignment(.center)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Your riding, in full colour.")
     }
 }
 
 /// The opening screen: the road draws leg by leg, a little quicker as it narrows, the summit lands with a ring, then
-/// the name arrives letter by letter, each one rising and sharpening out of a soft blur, held long enough to take in,
-/// then it fades into the app. A tap skips it. On graphite, like the launch screen underneath, so there's no flash.
+/// the name arrives letter by letter, each one rising and sharpening out of a soft blur, then the tagline, held long
+/// enough to take in, then it fades into the app. A tap skips it. On graphite, like the launch screen underneath, so there's no flash.
 struct RohvOpening: View {
     let done: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -100,6 +122,7 @@ struct RohvOpening: View {
     @State private var dot: CGFloat = 0
     @State private var ring = false
     @State private var letters = 0          // how many of r, o, h, v are in
+    @State private var tagline = 0          // how many of the tagline's two lines are in
     @State private var finished = false
     @State private var leaving = false
     @State private var gone = false
@@ -139,6 +162,7 @@ struct RohvOpening: View {
                     }
                 }
                 .tracking(-0.035 * Self.nameSize)
+                RohvTagline(shown: tagline)
             }
             .scaleEffect(leaving ? 1.06 : 1)
             .opacity(leaving ? 0 : 1)
@@ -148,7 +172,7 @@ struct RohvOpening: View {
         .onTapGesture(perform: finish)
         .allowsHitTesting(!leaving)   // once it's going, taps reach the app underneath
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Rohv")
+        .accessibilityLabel("Rohv. Your riding, in full colour.")
         .accessibilityAddTraits(.isButton)
         .accessibilityHint("Opens the app")
         .task {
@@ -156,7 +180,8 @@ struct RohvOpening: View {
                 drawn = [1, 1, 1, 1]
                 dot = 1
                 letters = Self.name.count
-                try? await Task.sleep(for: .milliseconds(2500))
+                tagline = 2
+                try? await Task.sleep(for: .milliseconds(2800))
             } else {
                 try? await Task.sleep(for: .milliseconds(350))   // let iOS's own launch zoom finish first
                 for (i, ms) in [500, 420, 340, 280].enumerated() {   // each leg a little quicker as the road narrows
@@ -171,7 +196,11 @@ struct RohvOpening: View {
                     withAnimation(.easeOut(duration: 0.6)) { letters = i }
                     try? await Task.sleep(for: .milliseconds(140))
                 }
-                try? await Task.sleep(for: .milliseconds(1900))
+                try? await Task.sleep(for: .milliseconds(450))
+                withAnimation(.easeOut(duration: 0.8)) { tagline = 1 }
+                try? await Task.sleep(for: .milliseconds(600))
+                withAnimation(.easeOut(duration: 1.0)) { tagline = 2 }
+                try? await Task.sleep(for: .milliseconds(2000))
             }
             finish()
         }

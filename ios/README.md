@@ -33,7 +33,7 @@ Done on Neelay's iPhone, 14 Nov 2026 (iOS 27.2, Xcode 27.2, free Personal Team `
 4. Build and install (or press Run in Xcode with the phone as destination):
    ```
    xcodebuild -project ios/RideApp/RideApp.xcodeproj -scheme RideApp -destination 'platform=iOS,id=<UDID>' -allowProvisioningUpdates build
-   xcrun devicectl device install app --device <UDID> <DerivedData>/Build/Products/Debug-iphoneos/RideApp.app
+   xcrun devicectl device install app --device <UDID> <DerivedData>/Build/Products/Debug-iphoneos/Rohv.app
    ```
    First launch fails until you trust yourself: Settings → General → VPN & Device Management → Developer App →
    Apple Development: … → Trust.

@@ -35,7 +35,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		AA0000000000000000000001 /* RideApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = RideApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA0000000000000000000001 /* Rohv.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Rohv.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		AA0000000000000000000011 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		AA0000000000000000000012 /* RideApp.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = RideApp.entitlements; sourceTree = "<group>"; };
 		BB0000000000000000000001 /* KovaLive.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = KovaLive.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -92,7 +92,7 @@
 		AA0000000000000000000005 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				AA0000000000000000000001 /* RideApp.app */,
+				AA0000000000000000000001 /* Rohv.app */,
 				BB0000000000000000000001 /* KovaLive.appex */,
 			);
 			name = Products;
@@ -133,7 +133,7 @@
 			packageProductDependencies = (
 			);
 			productName = RideApp;
-			productReference = AA0000000000000000000001 /* RideApp.app */;
+			productReference = AA0000000000000000000001 /* Rohv.app */;
 			productType = "com.apple.product-type.application";
 		};
 		BB0000000000000000000007 /* KovaLive */ = {
@@ -284,7 +284,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Config/RideApp.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				DEVELOPMENT_TEAM = 535NY4Z9DP;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -300,7 +300,8 @@
 				);
 				MARKETING_VERSION = 0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.neelaypatel.rideapp;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_MODULE_NAME = RideApp;   /* the code stays module RideApp */
+				PRODUCT_NAME = Rohv;   /* the name iOS uses in its own prompts */
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 1;
@@ -313,7 +314,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Config/RideApp.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				DEVELOPMENT_TEAM = 535NY4Z9DP;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -329,7 +330,8 @@
 				);
 				MARKETING_VERSION = 0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.neelaypatel.rideapp;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_MODULE_NAME = RideApp;   /* the code stays module RideApp */
+				PRODUCT_NAME = Rohv;   /* the name iOS uses in its own prompts */
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 1;
@@ -340,7 +342,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				DEVELOPMENT_TEAM = 535NY4Z9DP;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/KovaLive-Info.plist";
@@ -364,7 +366,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				DEVELOPMENT_TEAM = 535NY4Z9DP;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/KovaLive-Info.plist";

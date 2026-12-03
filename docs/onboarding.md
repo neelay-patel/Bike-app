@@ -65,4 +65,6 @@ maps beyond Ontario, a domain, push notifications.
 - **Goal invitation** (`GoalInvite` in `GoalFlow.swift`): once, the first time a rider without a goal opens Coach
   or You (`goalInvite.shown`).
 - **Voice:** friendly and a little playful, every fact kept; data should feel like a superpower, never clinical.
-- **Not yet:** the iPhone's own sign-in prompt names the app "RideApp" (its product name).
+- **Opening, every launch:** the tagline arrives under "rohv" (`RohvTagline` in `Rohv.swift`, shared with the welcome).
+- **The app's product name is Rohv** (Rohv.app, so iOS's own prompts say "Rohv"); the code module stays `RideApp`
+  (`PRODUCT_MODULE_NAME`), and the bundle id is unchanged.

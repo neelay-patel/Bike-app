@@ -13,9 +13,7 @@ enum Onboarding {
     static let devicesKey = "onboarding.devices"
     /// Garmin's own page for asking for your data (the export file with every ride).
     static let garminExport = URL(string: "https://www.garmin.com/en-US/account/datamanagement/exportdata/")!
-    /// "In full colour": the ribbon's colours, summit yellow first.
-    static let fullColour = LinearGradient(colors: [Theme.stripes[3], Theme.stripes[1], Theme.stripes[0], Theme.stripes[4]],
-                                           startPoint: .leading, endPoint: .trailing)
+    static let fullColour = RohvTagline.fullColour
 }
 
 /// Whether the opening screen has gone (RideApp), so the welcome's tagline arrives where it can be seen.
@@ -153,15 +151,8 @@ private struct WelcomeStep: View {
                 Spacer()
                 RohvMark(size: 110)
                 RohvName(size: 56)
-                // The tagline arrives after the opening screen has gone: "in full colour" in the ribbon's colours.
-                VStack(spacing: 2) {
-                    Text("Your riding,").foregroundStyle(Color(hex: 0xE2DADC)).opacity(shown >= 1 ? 1 : 0)
-                        .offset(y: shown >= 1 ? 0 : 8)
-                    Text("in full colour.").foregroundStyle(Onboarding.fullColour).opacity(shown >= 2 ? 1 : 0)
-                        .offset(y: shown >= 2 ? 0 : 8)
-                }
-                .font(Theme.heading(34)).multilineTextAlignment(.center)
-                .accessibilityElement(children: .combine)
+                // The tagline, as on the opening; it arrives again once the opening has gone.
+                RohvTagline(shown: shown)
                 Spacer()
                 SignInWithAppleButton(.signIn) { request in
                     request.requestedScopes = [.fullName]   // never the email: Kova doesn't need it
