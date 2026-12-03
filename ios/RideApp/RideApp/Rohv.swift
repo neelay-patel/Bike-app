@@ -96,8 +96,17 @@ struct RohvTagline: View {
     var shown = 2
     var size: CGFloat = 34
 
-    static let fullColour = LinearGradient(colors: [Theme.stripes[3], Theme.stripes[1], Theme.stripes[0], Theme.stripes[4]],
-                                           startPoint: .leading, endPoint: .trailing)
+    /// The ribbon's colours in its own order, left to right: blue, red, yellow, green (black can't show on graphite).
+    /// Soft bands: each colour holds for most of its stretch, with short blends where two meet.
+    static let fullColour: LinearGradient = {
+        let (blue, red, yellow, green) = (Theme.stripes[0], Theme.stripes[1], Theme.stripes[3], Theme.stripes[4])
+        return LinearGradient(stops: [
+            .init(color: blue, location: 0), .init(color: blue, location: 0.16),
+            .init(color: red, location: 0.30), .init(color: red, location: 0.44),
+            .init(color: yellow, location: 0.58), .init(color: yellow, location: 0.72),
+            .init(color: green, location: 0.86), .init(color: green, location: 1),
+        ], startPoint: .leading, endPoint: .trailing)
+    }()
 
     var body: some View {
         VStack(spacing: 2) {
