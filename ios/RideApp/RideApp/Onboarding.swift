@@ -486,6 +486,8 @@ private struct RiderStep: View {
     @State private var name = ""
     @State private var building = false
     @State private var error: String?
+    @State private var drawn = 0
+    @State private var made = false
 
     var body: some View {
         StepScreen(n: 6) {
@@ -496,11 +498,14 @@ private struct RiderStep: View {
                     .textContentType(.givenName).submitLabel(.done)
             }
             HStack(spacing: 14) {
-                Image(systemName: "person.crop.circle.badge.plus").font(.system(size: 30)).foregroundStyle(Theme.cobalt)
+                // A little rider, so you can see what you're about to dress; yours once it's made.
+                SampleRider(size: 72, stamp: drawn)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Your rider").font(Theme.text(16, .semibold)).foregroundStyle(Theme.ink)
                     Text("The little you that rides on your rider card and every ride card.").font(Theme.text(13)).foregroundStyle(Theme.inkMuted)
-                    Button("Dress my rider ›") { building = true }.font(Theme.text(14, .semibold)).tint(Theme.cobalt)
+                    // Save the name first, so the builder's last question already has it.
+                    Button(made ? "Change my rider ›" : "Dress my rider ›") { Task { await saveName(); building = true } }
+                        .font(Theme.text(14, .semibold)).tint(Theme.cobalt)
                 }
             }
             .padding(14).frame(maxWidth: .infinity, alignment: .leading).surfaceCard(radius: 16)
@@ -509,16 +514,24 @@ private struct RiderStep: View {
         } foot: {
             Button("Next") { Task { await saveName(); next() } }.buttonStyle(PrimaryButton()).frame(maxWidth: .infinity)
         }
-        .sheet(isPresented: $building) { AvatarBuilder(quick: true).environmentObject(model) }
-        .task {
-            if let me = try? await APIClient().me(), me.name != "Rider" { name = me.name }
+        .sheet(isPresented: $building, onDismiss: { Task { await reload() } }) {
+            AvatarBuilder(quick: true).environmentObject(model)
         }
+        .task { await reload() }
     }
 
+    private func reload() async {
+        guard let me = try? await APIClient().me() else { return }
+        if me.name != "Rider" { name = me.name }
+        made = me.avatar != nil
+        drawn += 1
+    }
+
+    /// Just the name: sending the avatar as well wiped the rider just made (2 Dec 2026).
     private func saveName() async {
         let n = name.trimmingCharacters(in: .whitespaces)
         guard !n.isEmpty else { return }
-        do { _ = try await APIClient().updateMe(name: n, avatar: nil) } catch { self.error = error.localizedDescription }
+        do { try await APIClient().updateName(n) } catch { self.error = error.localizedDescription }
     }
 }
 

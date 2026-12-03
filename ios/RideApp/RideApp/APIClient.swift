@@ -1711,6 +1711,11 @@ struct APIClient {
         return try Self.decoder.decode(Me.self, from: await send(request("PUT", "v1/me", body: body)))
     }
 
+    /// Just the name: leaves the avatar alone (updateMe's nil avatar removes it).
+    func updateName(_ name: String) async throws {
+        _ = try await send(request("PUT", "v1/me", body: JSONEncoder().encode(["name": name])))
+    }
+
     func avatarOptions() async throws -> AvatarOptions { try await get("v1/avatar/options") }
 
     /// The avatar drawn from a spec, as SVG (for the builder's preview; nothing saved).

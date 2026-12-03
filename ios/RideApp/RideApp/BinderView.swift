@@ -335,7 +335,7 @@ private struct MakeAvatarPrompt: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            Image(systemName: "person.crop.circle.badge.plus").font(.system(size: 30)).foregroundStyle(Theme.cobalt)
+            SampleRider()
             VStack(alignment: .leading, spacing: 2) {
                 Text("Dress your rider").font(Theme.text(16, .semibold)).foregroundStyle(Theme.ink)
                 Text("A few quick questions. The little you that rides on your rider card and every ride card.")
@@ -348,6 +348,28 @@ private struct MakeAvatarPrompt: View {
         .contentShape(Rectangle())
         .onTapGesture(perform: action)
         .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// A little rider for the cards that invite you to make one (2 Dec 2026): yours once you've made it, until
+/// then the starting rider the builder opens with, so you can see what you're about to dress.
+struct SampleRider: View {
+    var size: CGFloat = 64
+    /// Change it to draw again (after the builder closes).
+    var stamp = 0
+    @State private var svg = ""
+
+    var body: some View {
+        RiderSVG(svg: svg)
+            .frame(width: size, height: size * 1.2)
+            .background(Theme.ground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .accessibilityHidden(true)
+            .task(id: stamp) {
+                let api = APIClient()
+                let spec = try? await api.me().avatar
+                let start = spec == nil ? try? await api.avatarOptions().defaults : nil
+                if let s = spec ?? start, let drawn = try? await api.avatarPreview(s) { svg = drawn }
+            }
     }
 }
 
@@ -366,6 +388,8 @@ struct AvatarBuilder: View {
     @State private var svg = ""
     @State private var error: String?
     @State private var saving = false
+    /// What was saved when the builder opened, so a swipe down can't lose changes without Cancel.
+    @State private var saved: (spec: [String: String], name: String)?
 
     private let order: [(key: String, label: String)] = [
         ("skin", "Skin"), ("build", "Build"), ("face", "Face"), ("hair", "Hair"), ("hair_color", "Hair colour"),
@@ -380,7 +404,7 @@ struct AvatarBuilder: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    SVGView(svg: svg)
+                    RiderSVG(svg: svg)
                         .frame(width: 200, height: 240)
                         .frame(maxWidth: .infinity)
                         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -409,9 +433,17 @@ struct AvatarBuilder: View {
                 }
             }
             .task { await start() }
-            .task(id: spec) { await preview() }
+            .task(id: shown) { await preview() }
+            .interactiveDismissDisabled(changed)
         }
     }
+
+    private var changed: Bool { saved.map { $0.spec != spec || $0.name != name } ?? false }
+
+    /// The first questions are about hair and face, so the rider goes bare-headed until "Helmet or cap?"
+    /// (a helmet hid the hair being chosen; 2 Dec 2026).
+    private var bareHeaded: Bool { quick && !showAll && step < 4 }
+    private var shown: [String: String] { bareHeaded ? spec.merging(["headwear": "none"]) { $1 } : spec }
 
     /// The first-time questions, one screen each.
     private var steps: [(title: String, keys: [(String, String)])] {
@@ -431,6 +463,7 @@ struct AvatarBuilder: View {
             if current.keys.isEmpty {
                 TextField("Your name", text: $name)
                     .textFieldStyle(.roundedBorder).font(Theme.text(17)).submitLabel(.done)
+                    .onSubmit { Task { await save() } }   // the keyboard's Done finishes too
             } else if let options {
                 ForEach(current.keys, id: \.0) { key, label in row(key, label, options: options) }
             }
@@ -440,7 +473,7 @@ struct AvatarBuilder: View {
                 if step < steps.count - 1 {
                     Button("Next") { step += 1 }.buttonStyle(PrimaryButton())
                 } else {
-                    Button("Done") { Task { await save() } }.buttonStyle(PrimaryButton()).disabled(saving)
+                    Button("Save my rider") { Task { await save() } }.buttonStyle(PrimaryButton()).disabled(saving)
                 }
             }
             Button("More options: face, glasses, jersey") { showAll = true }
@@ -453,7 +486,9 @@ struct AvatarBuilder: View {
         if let choices = options.options[key], drawn.contains(key) {
             VStack(alignment: .leading, spacing: 6) {
                 MonoLabel(label)
-                ChoiceSheet(key: key, choices: choices, spec: spec) { spec[key] = $0 }
+                // Hair choices are always drawn bare-headed, so you can see them.
+                ChoiceSheet(key: key, choices: choices,
+                            spec: key == "hair" ? shown.merging(["headwear": "none"]) { $1 } : shown) { spec[key] = $0 }
             }
         } else if let choices = options.options[key] {
             VStack(alignment: .leading, spacing: 6) {
@@ -500,16 +535,17 @@ struct AvatarBuilder: View {
             options = opts
             spec = opts.defaults.merging(me.avatar ?? [:]) { _, mine in mine }
             name = me.name == "Rider" ? "" : me.name
+            saved = (spec, name)
         } catch {
             self.error = error.localizedDescription
         }
     }
 
     private func preview() async {
-        guard !spec.isEmpty else { return }
+        guard !shown.isEmpty else { return }
         try? await Task.sleep(for: .milliseconds(120))  // a quick run of taps draws once
         if Task.isCancelled { return }
-        if let drawn = try? await APIClient().avatarPreview(spec) { svg = drawn }
+        if let drawn = try? await APIClient().avatarPreview(shown) { svg = drawn }
     }
 
     private func save() async {
@@ -518,6 +554,7 @@ struct AvatarBuilder: View {
         do {
             _ = try await APIClient().updateMe(name: name, avatar: spec)
             model.avatarStamp += 1   // every ride card on screen redraws with the new avatar
+            saved = (spec, name)
             dismiss()
         } catch {
             self.error = error.localizedDescription
@@ -526,7 +563,7 @@ struct AvatarBuilder: View {
 }
 
 /// An SVG string, drawn by WebKit.
-private struct SVGView: UIViewRepresentable {
+struct RiderSVG: UIViewRepresentable {
     let svg: String
 
     func makeUIView(context: Context) -> WKWebView {
@@ -615,7 +652,7 @@ struct ChoiceSheet: View {
         GeometryReader { geo in
             let w = geo.size.width / CGFloat(cols), h = w * 1.12
             ZStack(alignment: .topLeading) {
-                SVGView(svg: svg).frame(width: geo.size.width, height: h * CGFloat(rows)).allowsHitTesting(false)
+                RiderSVG(svg: svg).frame(width: geo.size.width, height: h * CGFloat(rows)).allowsHitTesting(false)
                 ForEach(Array(choices.enumerated()), id: \.offset) { i, choice in
                     let on = spec[key] == choice
                     Button { pick(choice) } label: {
