@@ -118,7 +118,8 @@ struct SettingsView: View {
             .refreshable { await model.refresh() }
             .task { appleLinked = (try? await APIClient().me())?.apple }
             .background(Theme.ground.ignoresSafeArea())
-            .onTapGesture { editing = false }
+            // No page-wide tap to put the keyboard away: it swallowed the Apple button's taps (2 Dec 2026).
+            // Drag down, Return or Done does it instead.
             .toolbar(.visible, for: .navigationBar)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -130,8 +131,21 @@ struct SettingsView: View {
     }
 
     private func link(_ result: Result<ASAuthorization, Error>) async {
-        guard case .success(let auth) = result, let cred = auth.credential as? ASAuthorizationAppleIDCredential,
-              let data = cred.identityToken, let jwt = String(data: data, encoding: .utf8) else { return }
+        accountError = nil
+        let auth: ASAuthorization
+        switch result {
+        case .success(let a): auth = a
+        case .failure(let error):
+            let code = (error as? ASAuthorizationError)?.code
+            if code == .canceled { return }   // the rider closed the sheet
+            accountError = "Apple couldn't finish that (error \((error as NSError).code)). Check you're signed in to your Apple Account in the iPhone's Settings, then try again."
+            return
+        }
+        guard let cred = auth.credential as? ASAuthorizationAppleIDCredential,
+              let data = cred.identityToken, let jwt = String(data: data, encoding: .utf8) else {
+            accountError = "Apple didn't send back a sign-in. Try again?"
+            return
+        }
         do {
             let r = try await APIClient().signInWithApple(identityToken: jwt, name: nil)
             ServerConfig.token = r.token          // linking hands out a fresh token
