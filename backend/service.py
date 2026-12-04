@@ -333,10 +333,15 @@ class Backend:
         except ConnectorError as exc:
             status, detail = "error", str(exc)
         with self.lock:
-            self.db.execute("UPDATE connections SET secret = ?, status = ?, detail = ?, last_sync_at = ? "
-                            "WHERE user_id = ? AND provider = ?",
-                            (self.vault.seal(secret), status, detail,
-                             db.now() if status == "connected" else row["last_sync_at"], user_id, provider))
+            # Only if the key is still the one this sync started with: a new key saved meanwhile wins (4 Dec 2026:
+            # a sync that began on the old key wrote it back over the rider's new one).
+            changed = self.db.execute("UPDATE connections SET secret = ?, status = ?, detail = ?, last_sync_at = ? "
+                                      "WHERE user_id = ? AND provider = ? AND secret = ?",
+                                      (self.vault.seal(secret), status, detail,
+                                       db.now() if status == "connected" else row["last_sync_at"], user_id, provider,
+                                       row["secret"])).rowcount
+        if not changed:
+            return {"provider": provider, "since": since, "new": new, "skipped": skipped, "superseded": True}
         if status == "error":
             raise ConnectorError(detail)
         return {"provider": provider, "since": since, "new": new, "skipped": skipped}

@@ -124,6 +124,27 @@ def test_a_new_key_is_kept_while_garmins_side_is_down(env):
     assert be.sync(uid, "garmin_personal", "2026-01-01")["new"] == 2
 
 
+def test_a_sync_on_the_old_key_doesnt_undo_a_new_one(env):
+    """4 Dec 2026: a sync began on the old key, the rider saved a new one, and the sync's ending wrote the old key
+    back. The new key now stays."""
+    be, uid, client, garmin = env
+    client.put("/v1/connections/garmin_personal?since=2026-01-01", json={"api_key": API_KEY})
+    c = be.registry["garmin_personal"]
+    fetch = c.fetch
+
+    def meanwhile(secret, since, known):
+        be.connect(uid, "garmin_personal", {"api_key": API_KEY})          # the rider's Save, mid-sync
+        with be.lock:
+            be.db.execute("UPDATE connections SET secret = ? WHERE user_id = ? AND provider = 'garmin_personal'",
+                          (be.vault.seal({"api_key": "the-new-key", "access_token": "", "expires_at": 0}), uid))
+        return fetch(secret, since, known)
+    c.fetch = meanwhile
+    assert be.sync(uid, "garmin_personal")["superseded"] is True
+    c.fetch = fetch
+    row = be.db.execute("SELECT secret FROM connections WHERE user_id = ? AND provider = 'garmin_personal'", (uid,)).fetchone()
+    assert be.vault.open(row["secret"])["api_key"] == "the-new-key"
+
+
 def test_garmin_sync_then_phone_upload_merge(env, tmp_path):
     be, uid, client, garmin = env
     r = client.put("/v1/connections/garmin_personal?since=2026-01-01", json={"api_key": API_KEY})
