@@ -930,6 +930,24 @@ struct CollectionSummary: Decodable {
     /// Levels on the tallies and PRs on repeated climbs (30 Nov 2026; rideengine/analysis/moments.py).
     let levels: Levels?
     let prs: [ClimbPR]?
+    /// Training's moments (4 Dec 2026): a job done, the week's riding done, a goal marker reached, the goal reached.
+    let wins: [Win]?
+
+    struct Win: Decodable, Hashable {
+        let rideId: String
+        /// job | week | marker | goal
+        let kind: String
+        let title: String
+        let weekStart: String?
+        /// A job: the session it filled ("Sweet spot").
+        let session: String?
+        /// The week: how many riding jobs it had.
+        let jobs: Int?
+        /// A marker: where it stands against its aim.
+        let value: Double?
+        let target: Double?
+        let unit: String?
+    }
 
     struct Levels: Decodable {
         let tallies: [Tally]

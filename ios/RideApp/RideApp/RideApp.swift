@@ -52,6 +52,7 @@ struct RideApp: App {
             ZStack {
                 if onboarded {
                     ContentView()
+                        .environment(\.openingDone, !opening)   // the new-ride moment waits for it (4 Dec 2026)
                         .environmentObject(model)
                         .environmentObject(health)
                         .task { await health.resumeImportIfNeeded() }
@@ -115,6 +116,16 @@ final class AppModel: ObservableObject {
     func levelsPassed(on rideId: String) -> [CollectionSummary.Levels.Crossing] {
         let p = parts(of: rideId)
         return (collection?.levels?.crossings ?? []).filter { !$0.badge && p.contains($0.rideId) }
+    }
+    /// Training wins a ride made: jobs done, the week done, goal markers and the goal reached (4 Dec 2026).
+    func winsOn(_ rideId: String) -> [CollectionSummary.Win] {
+        let p = parts(of: rideId)
+        return (collection?.wins ?? []).filter { p.contains($0.rideId) }
+    }
+    /// Every riding job of the week with these days done (a "week" win in the collection).
+    func weekDone(_ dates: [String]) -> Bool {
+        let d = Set(dates)
+        return (collection?.wins ?? []).contains { $0.kind == "week" && $0.weekStart.map(d.contains) == true }
     }
     /// Climb PRs set on a ride (by a clear margin; near misses aren't celebrated).
     func prsSet(on rideId: String) -> [CollectionSummary.ClimbPR] {

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 import secrets
@@ -28,6 +29,8 @@ from .config import Settings
 from .connectors import REGISTRY, ConnectorError
 from .crypto import Vault, load_key
 from .insights import Insights
+
+log = logging.getLogger("backend.service")
 
 FIRST_SYNC_DAYS = 90      # history pulled on first connect unless a start date is given
 RESYNC_OVERLAP_DAYS = 2   # later syncs look back a little, in case a ride synced late
@@ -2319,7 +2322,90 @@ class Backend:
                           "badges_earned": sum(b["earned"] for b in badges), "badges_total": len(badges)},
                 "badges": badges, "binder": col.binder(es, notes, names, shapes, today, inside),
                 "levels": moments.levels(es),
-                "prs": moments.climb_prs(found, {f["ride_id"] for f in vfeats if f["indoor"]})}
+                "prs": moments.climb_prs(found, {f["ride_id"] for f in vfeats if f["indoor"]}),
+                "wins": self._wins_quietly(user_id)}
+
+    def _wins_quietly(self, user_id: int) -> list[dict]:
+        """Training wins never take the collection down with them."""
+        try:
+            return self.training_wins(user_id)
+        except Exception:
+            log.exception("training wins failed")
+            return []
+
+    JOB_WORDS = {"punch": "Punch", "top_end": "Top end", "hold": "Steady power", "long": "Long ride",
+                 "easy": "Easy riding"}
+
+    def training_wins(self, user_id: int) -> list[dict]:
+        """Training's moments (4 Dec 2026), each on the ride that made it, as badges and PRs are: a job of the
+        week done, the week's riding all done, a goal marker reached, the goal reached. Oldest first."""
+        view = self.plan_view(user_id)
+        if view is None:
+            return []
+        c = self._plan_context(user_id)
+        today = c["today"].isoformat()
+        wins: list[dict] = []
+        for w in view["weeks"]:
+            if w["week_start"] > today:
+                continue
+            start_of = {r["ride_id"]: r["start"] for r in w.get("rides", [])}
+            on_bike = [s for s in w["sessions"] if not s.get("off_bike")]
+            finished = []
+            for s in on_bike:
+                rides = [r for r in (s.get("counted") or {}).get("rides") or [] if r in start_of]
+                if s["status"] != "done" or not rides:
+                    continue   # ticked by hand, or not done: no ride to celebrate on
+                rid = max(rides, key=start_of.get)
+                finished.append((start_of[rid], rid))
+                wins.append({"ride_id": rid, "kind": "job", "week_start": w["week_start"], "job": s.get("job"),
+                             "title": self.JOB_WORDS.get(s.get("job") or "", s["title"]), "session": s["title"]})
+            if on_bike and len(finished) == len(on_bike):
+                wins.append({"ride_id": max(finished)[1], "kind": "week", "week_start": w["week_start"],
+                             "title": "Week done", "jobs": len(on_bike)})
+        wins += self._goal_wins(user_id, c)
+        start = {f["ride_id"]: f["start"] for f in c["feats"]}
+        return sorted(wins, key=lambda x: start.get(x["ride_id"], 0))
+
+    def _goal_wins(self, user_id: int, c: dict) -> list[dict]:
+        """Each goal marker reached, on the first ride since the goal began that reached it (worked out once and
+        kept in goal_wins), and the goal itself once every marker is."""
+        from rideengine.analysis import headline as hl
+        row = self._active_goal_row(user_id)
+        g = self._goal_markers(user_id, c)
+        if row is None or not g or not g["markers"]:
+            return []
+        goal = json.loads(row["data"])
+        with self.lock:
+            kept = {r["marker"]: r["ride_id"] for r in self.db.execute(
+                "SELECT marker, ride_id FROM goal_wins WHERE user_id = ? AND goal_id = ?", (user_id, row["goal_id"]))}
+        since = sorted((f for f in c["feats"] if f["start"] >= row["created_at"]), key=lambda f: f["start"])
+        out, by = [], {}
+        for m in g["markers"]:
+            if not m["reached"]:
+                continue
+            if m["id"] not in kept:
+                rid = None
+                for f in since:   # the first ride after which the marker stood at its target
+                    upto = [x for x in c["feats"] if x["start"] <= f["start"]]
+                    day = datetime.fromtimestamp(f["start"], c["tz"]).date()
+                    x = next((x for x in hl.four(upto, day, goal, self.me(user_id).get("ftp"))["metrics"]
+                              if x["id"] == m["id"]), None)
+                    if x and x.get("current") and x.get("target") and x["current"] >= x["target"]:
+                        rid = f["ride_id"]
+                        break
+                with self.lock:
+                    self.db.execute("INSERT OR IGNORE INTO goal_wins (user_id, goal_id, marker, ride_id, at) "
+                                    "VALUES (?, ?, ?, ?, ?)", (user_id, row["goal_id"], m["id"], rid, db.now()))
+                kept[m["id"]] = rid
+            if kept[m["id"]]:
+                by[m["id"]] = kept[m["id"]]
+                out.append({"ride_id": kept[m["id"]], "kind": "marker", "marker": m["id"], "title": m["name"],
+                            "value": m["current"], "target": m["target"], "unit": m["unit"]})
+        if by and len(by) == len(g["markers"]):
+            start = {f["ride_id"]: f["start"] for f in c["feats"]}
+            out.append({"ride_id": max(by.values(), key=lambda r: start.get(r, 0)), "kind": "goal",
+                        "title": g.get("title") or "Your goal"})
+        return out
 
     def _badges(self, user_id: int, vfeats: list[dict], found: dict, es: Optional[list] = None) -> list[dict]:
         """Every badge, earned or not (collection.badges), from the visible rides' features."""

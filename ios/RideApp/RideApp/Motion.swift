@@ -61,8 +61,11 @@ struct NewRideMoment: View {
     /// Climb PRs set and levels passed (30 Nov 2026). One celebration: the burst is the biggest win's.
     var prs: [CollectionSummary.ClimbPR] = []
     var levels: [CollectionSummary.Levels.Crossing] = []
+    /// Training wins (4 Dec 2026): the goal, its markers and the week lead the card; jobs come after the climb PRs.
+    var wins: [CollectionSummary.Win] = []
     let done: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openingDone) private var openingDone
     @State private var counted = false
     @State private var levelsShown = false
     @State private var burst: DotBurst.Size?
@@ -70,6 +73,21 @@ struct NewRideMoment: View {
     private var addedKm: Double { rides.reduce(0) { $0 + $1.summary.km } }
     private var addedHours: Double { rides.reduce(0) { $0 + $1.summary.movingH } }
     private var addedUp: Double { rides.reduce(0) { $0 + ($1.summary.ascentM ?? 0) } }
+    private static let winRank = ["goal": 0, "marker": 1, "week": 2]
+    private var bigWins: [CollectionSummary.Win] {
+        wins.filter { Self.winRank[$0.kind] != nil }.sorted { Self.winRank[$0.kind]! < Self.winRank[$1.kind]! }
+    }
+    private var jobs: [CollectionSummary.Win] { wins.filter { $0.kind == "job" } }
+    /// The one burst: the biggest win's (goal > marker or badge > week > climb PR > job; levels burst as they count).
+    private var lead: DotBurst.Size? {
+        if wins.contains(where: { $0.kind == "goal" }) { return .goal }
+        if !badges.isEmpty || wins.contains(where: { $0.kind == "marker" }) { return .badge }
+        if wins.contains(where: { $0.kind == "week" }) { return .week }
+        if !prs.isEmpty { return .pr }
+        if !jobs.isEmpty { return .job }
+        return nil
+    }
+
     /// Kilometres lead, a trainer's too (Zwift); a session with no distance at all leads with the hours.
     private var kmLead: Bool { addedKm >= 0.5 }
 
@@ -139,6 +157,7 @@ struct NewRideMoment: View {
             .padding(.horizontal, 16).padding(.vertical, 14)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.panel)
+            ForEach(Array(bigWins.enumerated()), id: \.offset) { _, w in winRow(w) }
             ForEach(Array(badges.enumerated()), id: \.offset) { i, b in
                 HStack(spacing: 10) {
                     Image(systemName: BadgeTile.icon(b.group)).font(.system(size: 13, weight: .semibold))
@@ -175,6 +194,7 @@ struct NewRideMoment: View {
                 .background(Theme.sand)
                 .opacity(counted ? 1 : 0)
             }
+            ForEach(Array(jobs.enumerated()), id: \.offset) { _, w in winRow(w) }
             Ribbon(height: 3)
         }
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -191,15 +211,17 @@ struct NewRideMoment: View {
         .onTapGesture(perform: done)
         .gesture(DragGesture(minimumDistance: 12).onEnded { if $0.translation.height > 30 { done() } })
         .sensoryFeedback(.success, trigger: counted)
-        .task {
+        // Not under Rohv's opening (4 Dec 2026: on a cold start the count and the burst played unseen behind it).
+        .task(id: openingDone) {
+            guard openingDone else { return }
             guard !reduceMotion else { counted = true; levelsShown = true; return }
             try? await Task.sleep(for: .milliseconds(550))
             withAnimation(.easeOut(duration: 1.8)) { counted = true }
             var waited = 0.0
-            if !badges.isEmpty || !prs.isEmpty {
-                // A badge or a PR leads: its burst as its line lands; levels arrive quietly with the count.
+            if let lead {
+                // The biggest win leads: its burst as its line lands; levels arrive quietly with the count.
                 try? await Task.sleep(for: .milliseconds(150)); waited = 0.15
-                burst = badges.isEmpty ? .pr : .badge
+                burst = lead
                 try? await Task.sleep(for: .seconds(1.65)); waited = 1.8
                 withAnimation(.spring(response: 0.45, dampingFraction: 0.7)) { levelsShown = true }
             } else if !levels.isEmpty {
@@ -214,6 +236,54 @@ struct NewRideMoment: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityText)
+    }
+
+    /// A training win's line, like a badge's: what it was, in the rider's words, and where it came from.
+    private func winRow(_ w: CollectionSummary.Win) -> some View {
+        let goal = w.kind == "goal"
+        return HStack(spacing: 10) {
+            Image(systemName: Self.winIcon[w.kind] ?? "checkmark").font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(goal ? Theme.ink : Theme.sand).frame(width: 28, height: 28)
+                .background(goal ? Theme.stripes[2] : Theme.cobalt, in: Circle())
+                .symbolEffect(.bounce, value: counted)
+                .anchorPreference(key: BurstOriginKey.self, value: .center) { [Self.winBurst[w.kind] ?? .job: $0] }
+            VStack(alignment: .leading, spacing: 1) {
+                MonoLabel(Self.winLabel[w.kind] ?? "Done", color: Theme.label)
+                Text(winText(w)).font(Theme.text(16, .semibold)).foregroundStyle(Theme.ink)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+            }
+            Spacer(minLength: 0)
+            if let side = winSide(w) { Text(side).font(Theme.text(12)).foregroundStyle(Theme.inkSoft) }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.sand)
+        .opacity(counted ? 1 : 0)
+    }
+
+    private static let winIcon = ["job": "checkmark", "week": "calendar.badge.checkmark", "marker": "flag.fill",
+                                  "goal": "trophy.fill"]
+    private static let winBurst: [String: DotBurst.Size] = ["job": .job, "week": .week, "marker": .badge, "goal": .goal]
+    private static let winLabel = ["job": "Job done", "week": "Week done", "marker": "Goal marker reached",
+                                   "goal": "Goal reached!"]
+
+    private func winText(_ w: CollectionSummary.Win) -> String {
+        switch w.kind {
+        case "week": return "Every riding job, ticked off"
+        case "marker":
+            guard let v = w.value else { return w.title }
+            return "\(w.title): \(Format.number(v, decimals: 0)) \(w.unit ?? "")".trimmingCharacters(in: .whitespaces)
+        default: return w.title
+        }
+    }
+
+    private func winSide(_ w: CollectionSummary.Win) -> String? {
+        switch w.kind {
+        case "job": return w.session.flatMap { $0 == w.title ? nil : $0 }
+        case "week": return w.jobs.map { "\($0) of \($0)" }
+        case "marker": return w.target.map { "aim \(Format.number($0, decimals: 0))" }
+        default: return nil
+        }
     }
 
     private func stat(_ label: String, from: Double, to: Double, unit: String?, decimals: Int = 0) -> some View {
@@ -243,6 +313,7 @@ struct NewRideMoment: View {
         let total = kmLead ? "\(Format.number(you.all.km, decimals: 0)) kilometres" : "\(Format.number(you.all.hours, decimals: 1)) hours"
         var earned = badges.isEmpty ? "" : " Badge earned: " + badges.map(\.title).joined(separator: ", ") + "."
         if !prs.isEmpty { earned += " Climb PR: " + prs.map { $0.name ?? "a climb" }.joined(separator: ", ") + "." }
+        for w in bigWins + jobs { earned += " \(Self.winLabel[w.kind] ?? "Done"): \(winText(w))." }
         if !levels.isEmpty {
             earned += " " + levels.map { "Level \($0.level), \(LevelText.threshold($0.tally, $0.threshold))" }.joined(separator: ". ") + "."
         }

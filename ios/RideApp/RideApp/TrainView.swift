@@ -69,7 +69,8 @@ struct TrainView: View {
                         }
                         if let days = t.days, !days.isEmpty {
                             NavigationLink { TrainWeekView() } label: {
-                                WeekStrip(days: days, done: t.done, total: t.total, phase: t.phase)
+                                WeekStrip(days: days, done: t.done, total: t.total, phase: t.phase,
+                                          weekDone: model.weekDone(days.map(\.date)))
                             }
                             .buttonStyle(.plain)
                             .arrive(3)
@@ -694,9 +695,14 @@ struct WeekStrip: View {
     let done: Int?
     let total: Int?
     let phase: String?
+    /// Every riding job of the week done (4 Dec 2026): the week lights up, with a burst the first time you see it.
+    var weekDone = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown = false
+    @State private var bursting = false
+    @AppStorage("coach.weekCelebrated") private var celebrated = ""
 
+    private var weekKey: String { days.first?.date ?? "" }
     private var todayIndex: Int? { days.firstIndex(where: \.today) }
     /// The next session to ride: today's, if it's still to do, else the first one after today.
     private var nextIndex: Int? {
@@ -709,7 +715,12 @@ struct WeekStrip: View {
             HStack(alignment: .firstTextBaseline) {
                 MonoLabel("This week" + (phase.map { " · \(PlanText.phase($0))" } ?? ""))
                 Spacer()
-                if let done, let total {
+                if weekDone {
+                    Label("All riding done", systemImage: "checkmark.circle.fill")
+                        .font(Theme.text(14, .semibold)).foregroundStyle(Theme.cobalt)
+                        .symbolEffect(.bounce, value: bursting)
+                        .overlay { if bursting { DotBurst(.week, seed: 11) } }
+                } else if let done, let total {
                     Text("\(done) of \(total) done").font(Theme.text(14, .semibold)).foregroundStyle(Theme.ink)
                 }
                 Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.label)
@@ -733,12 +744,30 @@ struct WeekStrip: View {
             }
         }
         .padding(16).surfaceCard(radius: 22).contentShape(Rectangle())
+        .overlay {
+            if weekDone {
+                RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.cobalt, lineWidth: 1.5)
+                    .allowsHitTesting(false)
+            }
+        }
         .onFirstSeen(play)
         .onTabVisit { if !reduceMotion { replay({ shown = false }, then: play) } }
+        .modifier(OnFullyShown(action: celebrate))
     }
 
     private func play() {
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 1.3).delay(0.6)) { shown = true }
+    }
+
+    /// The week's riding all done: celebrated once, the first time the whole strip is on screen (not half under the
+    /// tab bar, where the burst would go unseen), after its line has landed.
+    private func celebrate() {
+        guard weekDone, celebrated != weekKey else { return }
+        celebrated = weekKey
+        Task {
+            try? await Task.sleep(for: .seconds(reduceMotion ? 0 : 1.2))
+            bursting = true
+        }
     }
 
     /// Monday to today: how far into the week you are.
@@ -776,6 +805,19 @@ struct WeekStrip: View {
         .scaleEffect(on ? 1 : 0.4)
         .opacity(on ? 1 : 0)
         .animation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.62).delay(delay), value: shown)
+    }
+}
+
+/// Runs when the view is (nearly) all on screen; on iOS 17, when it appears.
+private struct OnFullyShown: ViewModifier {
+    let action: () -> Void
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.onScrollVisibilityChange(threshold: 0.9) { if $0 { action() } }
+        } else {
+            content.onAppear(perform: action)
+        }
     }
 }
 

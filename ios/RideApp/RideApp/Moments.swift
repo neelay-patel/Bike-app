@@ -8,7 +8,9 @@ import SwiftUI
 /// A burst of round dots that shoot out, hang, then fall and fade. Drawn centred in a large, see-through
 /// square so nothing it sits in clips it: place it with `.position` at the point it comes from.
 struct DotBurst: View {
-    enum Size { case badge, pr, level }
+    /// Training wins (4 Dec 2026): a job done (small), the week done (bigger), the goal reached (the biggest of all);
+    /// a goal marker gets the badge's burst.
+    enum Size { case badge, pr, level, job, week, goal }
 
     let size: Size
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -36,13 +38,17 @@ struct DotBurst: View {
         case .badge: (n, near, far, lift, small, big, fallMin, fallMax, dur) = (96, 160, 620, 0, 7, 15, 340, 600, 3.6)
         case .level: (n, near, far, lift, small, big, fallMin, fallMax, dur) = (40, 90, 260, 60, 6, 12, 170, 320, 2.9)
         case .pr: (n, near, far, lift, small, big, fallMin, fallMax, dur) = (26, 45, 140, 20, 5, 10, 90, 170, 2.3)
+        case .job: (n, near, far, lift, small, big, fallMin, fallMax, dur) = (30, 50, 160, 20, 5, 10, 100, 190, 2.4)
+        case .week: (n, near, far, lift, small, big, fallMin, fallMax, dur) = (64, 120, 420, 40, 6, 13, 240, 440, 3.2)
+        case .goal: (n, near, far, lift, small, big, fallMin, fallMax, dur) = (150, 180, 760, 0, 7, 17, 420, 720, 4.2)
         }
         duration = dur
         dots = (0..<n).map { i in
             // A badge fans upward from its line; the smaller ones burst all round.
-            let a = size == .badge ? -CGFloat.pi * (0.02 + rnd() * 0.96) : rnd() * 2 * .pi
+            let fans = size == .badge || size == .goal
+            let a = fans ? -CGFloat.pi * (0.02 + rnd() * 0.96) : rnd() * 2 * .pi
             let r = near + rnd() * (far - near)
-            let squash: CGFloat = size == .badge ? 1.15 : 0.8
+            let squash: CGFloat = fans ? 1.15 : 0.8
             return Dot(dx: cos(a) * r, dy: sin(a) * r * squash - lift, fall: fallMin + rnd() * (fallMax - fallMin),
                        r: (small + rnd() * (big - small)) / 2, delay: Double(rnd()) * 0.15,
                        color: Theme.stripes[i % Theme.stripes.count])

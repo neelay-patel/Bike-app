@@ -74,7 +74,8 @@ struct RidesView: View {
                     NewRideMoment(rides: arrived, you: you,
                                   badges: arrived.flatMap { model.badgesEarned(on: $0.rideId) },
                                   prs: arrived.flatMap { model.prsSet(on: $0.rideId) },
-                                  levels: arrived.flatMap { model.levelsPassed(on: $0.rideId) }) {
+                                  levels: arrived.flatMap { model.levelsPassed(on: $0.rideId) },
+                                  wins: arrived.flatMap { model.winsOn($0.rideId) }) {
                         withAnimation(.spring(response: 0.45, dampingFraction: 0.9)) { celebrateSince = nil }
                     }
                     .padding(.horizontal, 12).padding(.bottom, 8)
