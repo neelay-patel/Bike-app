@@ -101,6 +101,7 @@ python -m backend compact                           # compress stored rides and 
 python -m backend serve                             # API docs at http://127.0.0.1:8000/docs
 # The backend is hosted on Fly.io (docs/hosting.md): https://kova-backend.fly.dev. After a backend change:
 ~/.fly/bin/fly deploy --app kova-backend --ha=false --remote-only
+curl -s -o /dev/null -w '%{http_code}' https://kova-backend.fly.dev/health   # 200 after every deploy; packages pinned in requirements-host.txt
 ~/.fly/bin/fly logs --app kova-backend
 ~/.fly/bin/fly ssh console --app kova-backend -C "sh -c 'cd /app && python -m backend rebuild --user 1'"   # any backend command, on the host
 scripts/mac-server.sh install|uninstall                 # the old Mac server (retired 23 Nov; its data is a backup)
