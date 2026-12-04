@@ -37,6 +37,10 @@ REFRESH_WITHIN_S = 3600
 MAX_FILE_BYTES = 64 * 1024 * 1024  # a 10-hour 1 Hz FIT is a few MB; refuse anything absurd
 
 
+class GarminDown(ConnectorError):
+    """Garmin's own servers failing (5xx), not the key being refused."""
+
+
 def _jwt_exp(token: str) -> float:
     try:
         part = token.split(".")[1]
@@ -74,6 +78,10 @@ class GarminPersonal(Connector):
                 f"Garmin didn't accept that personal API key ({r.status_code}). Check it hasn't expired "
                 f"or been deleted. Received {len(api_key)} characters starting '{api_key[:5]}', "
                 f"in {parts} dot-separated parts.")
+        if r.status_code >= 500:
+            raise GarminDown(f"Garmin wouldn't take the personal key ({r.status_code}). We'll keep trying. If it "
+                             "keeps failing or has expired, make a new one in Garmin Connect on the web "
+                             "(Settings › Personal API) and tap New key.")
         if r.status_code >= 400:
             # 4 Dec 2026: a key still within its dates got a bare 500 for hours (a made-up key got 401). We keep
             # trying every 15 minutes; a new key is the rider's way round it.
@@ -89,7 +97,12 @@ class GarminPersonal(Connector):
             raise ConnectorError("Paste the personal API key from Garmin Connect settings.")
         if key.count("GCDC_") > 1:  # hidden prompts make it easy to paste twice
             raise ConnectorError(f"That looks like the key pasted {key.count('GCDC_')} times. Paste it once.")
-        return {"api_key": key, **self._token(key)}
+        try:
+            return {"api_key": key, **self._token(key)}
+        except GarminDown:
+            # Garmin's side is failing (4 Dec 2026: a bare 500 for every real key, a new one too). Keep the key,
+            # with no token yet: the next sync asks again. A key Garmin refuses (401/403) is still turned away.
+            return {"api_key": key, "access_token": "", "expires_at": 0}
 
     def _bearer(self, secret: dict) -> dict:
         if secret.get("expires_at", 0) - self.clock() < REFRESH_WITHIN_S:

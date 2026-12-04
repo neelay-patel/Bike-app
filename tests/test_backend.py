@@ -110,6 +110,20 @@ def test_bad_garmin_key_is_refused(env):
     assert r.status_code == 400 and "didn't accept" in r.json()["error"]
 
 
+def test_a_new_key_is_kept_while_garmins_side_is_down(env):
+    """4 Dec 2026: Garmin answered every real key with a bare 500, a brand-new one too. The new key is kept (a
+    refused one still isn't), the ride sync says it failed, and once Garmin is back the next sync carries on."""
+    be, uid, client, garmin = env
+    real = garmin.__call__
+    down = lambda req: httpx.Response(500) if req.url.path.endswith("/personal-api-key/token") else real(req)
+    be.registry["garmin_personal"].http._transport = httpx.MockTransport(down)
+    assert client.put("/v1/connections/garmin_personal?since=2026-01-01", json={"api_key": API_KEY}).status_code == 202
+    row = next(c for c in client.get("/v1/connections").json() if c["provider"] == "garmin_personal")
+    assert row["state"] == "error" and "keep trying" in row["detail"] and garmin.downloads == []
+    be.registry["garmin_personal"].http._transport = httpx.MockTransport(real)
+    assert be.sync(uid, "garmin_personal", "2026-01-01")["new"] == 2
+
+
 def test_garmin_sync_then_phone_upload_merge(env, tmp_path):
     be, uid, client, garmin = env
     r = client.put("/v1/connections/garmin_personal?since=2026-01-01", json={"api_key": API_KEY})
