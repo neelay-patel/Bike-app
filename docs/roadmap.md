@@ -147,7 +147,9 @@ warn at 80%, and only as a line in the chat. Build:
    environment), re-planning, conversation. His goal: keep up with the fast group, ready by 1 May 2027.
 5. **Routes, next:** Garmin Courses API for one-tap sending (with the Starter tier); scenery scoring; starts at a café
    or car park rather than a town centre; move a one-way's destination in tuning; people to ride with
-   (`docs/routes.md`).
+   (`docs/routes.md`). **Weather in the Route Generator** (backlog, Neelay 4 Dec 2026): the conditions for the
+   ride's day and time (wind, rain, temperature), and perhaps routes shaped by them, e.g. a headwind out and a
+   tailwind home.
 6. **Other riders and TestFlight** (planned in `docs/hosting.md`, 18 Nov 2026): Apple Developer Program, slim the store
    (done 20 Nov: compressed storage and a brief per ride; was 1.7 s for `GET /v1/rides`, the app's blank first
    second or two), delete account, Sign in with Apple, host the backend (also ends the home Wi-Fi limit), Garmin
