@@ -75,9 +75,11 @@ class GarminPersonal(Connector):
                 f"or been deleted. Received {len(api_key)} characters starting '{api_key[:5]}', "
                 f"in {parts} dot-separated parts.")
         if r.status_code >= 400:
-            # 4 Dec 2026: an expired key got a bare 500. Keys expire (30 days to a year, set when made).
-            raise ConnectorError(f"Garmin wouldn't take the personal key ({r.status_code}). Keys expire: make a new "
-                                 "one in Garmin Connect on the web (Settings › Personal API) and tap New key.")
+            # 4 Dec 2026: a key still within its dates got a bare 500 for hours (a made-up key got 401). We keep
+            # trying every 15 minutes; a new key is the rider's way round it.
+            raise ConnectorError(f"Garmin wouldn't take the personal key ({r.status_code}). We'll keep trying. If it "
+                                 "keeps failing or has expired, make a new one in Garmin Connect on the web "
+                                 "(Settings › Personal API) and tap New key.")
         token = r.text.strip()
         return {"access_token": token, "expires_at": _jwt_exp(token)}
 
