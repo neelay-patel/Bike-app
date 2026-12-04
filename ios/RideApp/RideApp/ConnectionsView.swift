@@ -109,8 +109,13 @@ struct ProviderCard: View {
             if connection.availability == "available" {
                 HStack {
                     if connected {
-                        Text("\(connection.recordings) rides").font(Theme.mono(12)).foregroundStyle(Theme.inkMuted)
+                        Text(connection.recordings == 0 ? "No rides yet" : "\(connection.recordings) rides")
+                            .font(Theme.mono(12)).foregroundStyle(Theme.inkMuted)
                         Spacer()
+                        // A key that stopped working (they expire): a new one, keeping every ride (4 Dec 2026).
+                        if connection.auth == "api_key" && connection.state == "error" {
+                            Button("New key") { showKeySheet = true }.buttonStyle(PrimaryButton())
+                        }
                         if connection.auth != "oauth2" {   // Garmin sign-in: rides are pushed, there's nothing to pull
                             Button("Sync now") { Task { await model.run("Couldn't sync \(connection.name)") { _ = try await APIClient().sync(connection.provider) } } }
                                 .buttonStyle(SecondaryButton())
@@ -127,7 +132,7 @@ struct ProviderCard: View {
             }
         }
         .padding(16).surfaceCard()
-        .sheet(isPresented: $showKeySheet) { APIKeySheet(connection: connection) }
+        .sheet(isPresented: $showKeySheet) { APIKeySheet(connection: connection, replacing: connected) }
         .confirmationDialog("Disconnect \(connection.name)?", isPresented: $confirmDisconnect, titleVisibility: .visible) {
             Button("Disconnect and delete its rides", role: .destructive) {
                 Task { await model.run("Couldn't disconnect \(connection.name)") { try await APIClient().disconnect(connection.provider) } }
@@ -177,6 +182,8 @@ struct APIKeySheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     let connection: Connection
+    /// A new key for a connected source: its rides stay, and it carries on from the last sync.
+    var replacing = false
     @State private var key = ""
     @State private var since = Calendar.current.date(from: DateComponents(year: 2025, month: 1, day: 1))!
     @State private var working = false
@@ -188,9 +195,13 @@ struct APIKeySheet: View {
                 Section {
                     SecureField("Personal API key", text: $key)
                         .autocorrectionDisabled()
-                    DatePicker("Import rides since", selection: $since, displayedComponents: .date)
+                    if !replacing {
+                        DatePicker("Import rides since", selection: $since, displayedComponents: .date)
+                    }
                 } footer: {
-                    Text("Create the key in Garmin Connect on the web: Settings → Personal API. It's stored encrypted on the server.")
+                    Text(replacing
+                         ? "Make a new key in Garmin Connect on the web: Settings → Personal API (choose a year, so it lasts). Your rides stay, and any you missed join in. It's stored encrypted on the server."
+                         : "Create the key in Garmin Connect on the web: Settings → Personal API. It's stored encrypted on the server.")
                 }
                 if let error { Text(error).foregroundStyle(Theme.heart) }
             }
@@ -201,11 +212,11 @@ struct APIKeySheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Connect") {
+                    Button(replacing ? "Save" : "Connect") {
                         working = true
                         Task {
                             do {
-                                try await APIClient().connect(connection.provider, credentials: ["api_key": key], since: since)
+                                try await APIClient().connect(connection.provider, credentials: ["api_key": key], since: replacing ? nil : since)
                                 await model.refresh()
                                 dismiss()
                             } catch {

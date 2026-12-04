@@ -297,6 +297,8 @@ struct RideFeelCard: View {
     @State private var saving = false
     /// A tap that didn't save: said, not swallowed (3 Dec 2026: the taps did nothing, silently).
     @State private var failed = false
+    /// The tap shown at once while it saves (4 Dec 2026: the button took ~3 s to light up).
+    @State private var pending: (feel: String, hurts: Bool)?
 
     private var today: String { Date().formatted(.iso8601.year().month().day()) }
     private var answeredHereToday: Bool {
@@ -325,8 +327,8 @@ struct RideFeelCard: View {
             }
             HStack(spacing: 8) {
                 ForEach(["easy", "good", "hard", "wrecked"], id: \.self) { f in
-                    let on = n.feel?.feel == f
-                    Button { Task { await set(f, hurts: n.feel?.hurts ?? false) } } label: {
+                    let on = (pending?.feel ?? n.feel?.feel) == f
+                    Button { Task { await set(f, hurts: pending?.hurts ?? n.feel?.hurts ?? false) } } label: {
                         Text(f.capitalized).font(Theme.text(14, on ? .semibold : .medium))
                             .foregroundStyle(Theme.ink).frame(maxWidth: .infinity, minHeight: 46)
                             .background(on ? Color(hex: 0xE3E8F7) : Theme.surface,
@@ -339,10 +341,11 @@ struct RideFeelCard: View {
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
-            if n.feel == nil || n.feel?.hurts == true {
-                Button { Task { await set(n.feel?.feel ?? "good", hurts: !(n.feel?.hurts ?? false)) } } label: {
-                    Label(n.feel?.hurts == true ? "Something hurts (tap to clear)" : "Something hurts",
-                          systemImage: n.feel?.hurts == true ? "checkmark.circle.fill" : "bandage")
+            let hurts = pending?.hurts ?? n.feel?.hurts ?? false
+            if n.feel == nil || hurts {
+                Button { Task { await set(pending?.feel ?? n.feel?.feel ?? "good", hurts: !hurts) } } label: {
+                    Label(hurts ? "Something hurts (tap to clear)" : "Something hurts",
+                          systemImage: hurts ? "checkmark.circle.fill" : "bandage")
                         .font(Theme.text(13, .medium)).foregroundStyle(FitnessColors.worse).frame(minHeight: 36)
                 }
                 .buttonStyle(.plain)
@@ -374,8 +377,9 @@ struct RideFeelCard: View {
     }
 
     private func set(_ f: String, hurts: Bool) async {
+        withAnimation(.snappy(duration: 0.2)) { pending = (f, hurts); failed = false }
         saving = true
-        defer { saving = false }
+        defer { saving = false; pending = nil }
         if let n = try? await APIClient().setFeel(ride.rideId, feel: f, hurts: hurts) {
             failed = false
             withAnimation(.snappy) { note = n }

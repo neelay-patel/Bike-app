@@ -935,6 +935,8 @@ struct RideNoteView: View {
     @State private var changing = false
     @State private var error: String?
     @State private var coachOn = false
+    /// The tap shown at once while it saves (4 Dec 2026: the button took ~3 s to light up).
+    @State private var pendingFeel: (feel: String, hurts: Bool)?
 
     var body: some View {
         ScrollView {
@@ -1019,8 +1021,8 @@ struct RideNoteView: View {
             Text("How did it feel?").font(Theme.text(16, .semibold)).foregroundStyle(Theme.ink)
             HStack(spacing: 8) {
                 ForEach(["easy", "good", "hard", "wrecked"], id: \.self) { f in
-                    let on = n.feel?.feel == f
-                    Button { Task { await setFeel(f, hurts: n.feel?.hurts ?? false) } } label: {
+                    let on = (pendingFeel?.feel ?? n.feel?.feel) == f
+                    Button { Task { await setFeel(f, hurts: pendingFeel?.hurts ?? n.feel?.hurts ?? false) } } label: {
                         Text(f.capitalized).font(Theme.text(14, on ? .semibold : .medium))
                             .foregroundStyle(Theme.ink).frame(maxWidth: .infinity, minHeight: 46)
                             .background(on ? Theme.cobaltSoft : Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -1029,11 +1031,12 @@ struct RideNoteView: View {
                     .buttonStyle(.plain)
                 }
             }
+            let hurts = pendingFeel?.hurts ?? n.feel?.hurts ?? false
             Button {
-                Task { await setFeel(n.feel?.feel ?? "good", hurts: !(n.feel?.hurts ?? false)) }
+                Task { await setFeel(pendingFeel?.feel ?? n.feel?.feel ?? "good", hurts: !hurts) }
             } label: {
-                Label(n.feel?.hurts == true ? "Something hurts (tap to clear)" : "Something hurts",
-                      systemImage: n.feel?.hurts == true ? "checkmark.circle.fill" : "bandage")
+                Label(hurts ? "Something hurts (tap to clear)" : "Something hurts",
+                      systemImage: hurts ? "checkmark.circle.fill" : "bandage")
                     .font(Theme.text(13, .medium)).foregroundStyle(Theme.heart).frame(minHeight: 36)
             }
             .buttonStyle(.plain)
@@ -1050,6 +1053,8 @@ struct RideNoteView: View {
     }
 
     private func setFeel(_ f: String, hurts: Bool) async {
+        withAnimation(.snappy(duration: 0.2)) { pendingFeel = (f, hurts) }
+        defer { pendingFeel = nil }
         do {
             note = try await APIClient().setFeel(rideId, feel: f, hurts: hurts)
             await model.refresh()
