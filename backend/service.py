@@ -30,7 +30,7 @@ from .connectors import REGISTRY, ConnectorError
 from .crypto import Vault, load_key
 from .insights import Insights
 
-log = logging.getLogger("backend.service")
+log = logging.getLogger("uvicorn.error")   # as the other modules: shown at INFO by the server
 
 FIRST_SYNC_DAYS = 90      # history pulled on first connect unless a start date is given
 RESYNC_OVERLAP_DAYS = 2   # later syncs look back a little, in case a ride synced late
@@ -466,22 +466,35 @@ class Backend:
         if self.settings.garmin_check_ip and not from_garmin(ip):
             raise PermissionError("not from Garmin")
         kept = 0
+        # Every push is logged, by counts and activity types only (no Garmin user ids): 4 Dec 2026, nothing had
+        # arrived since sign-in and the logs couldn't say whether Garmin had sent anything at all.
+        seen: dict[str, int] = {}
+        not_rides: list[str] = []
+        unknown = 0
         with self.lock:
             for kind in self.PUSH_KINDS:
                 items = body.get(kind) if isinstance(body, dict) else None
                 for item in items if isinstance(items, list) else []:
                     if not isinstance(item, dict):
                         continue
+                    seen[kind] = seen.get(kind, 0) + 1
                     if kind == "activityFiles" and str(item.get("activityType", "")).upper() not in CYCLING_TYPES:
+                        not_rides.append(str(item.get("activityType", "?"))[:40])
                         continue   # not a ride: never downloaded
                     row = self.db.execute("SELECT user_id FROM provider_accounts WHERE provider = 'garmin' "
                                           "AND account_id = ?", (str(item.get("userId", "")),)).fetchone()
                     if row is None:
+                        unknown += 1
                         continue
                     slim = {k: item[k] for k in self.PUSH_KEEP if k in item}
                     self.db.execute("INSERT INTO push_inbox (user_id, provider, kind, body, received_at) "
                                     "VALUES (?, 'garmin', ?, ?, ?)", (row["user_id"], kind, json.dumps(slim), db.now()))
                     kept += 1
+        other = sorted(k for k in body if k not in self.PUSH_KINDS) if isinstance(body, dict) else []
+        log.info("garmin push: %s; kept %d%s%s%s", ", ".join(f"{k} {n}" for k, n in seen.items()) or "nothing we use",
+                 kept, f"; not rides: {', '.join(not_rides)}" if not_rides else "",
+                 f"; unknown riders: {unknown}" if unknown else "",
+                 f"; other kinds: {', '.join(o[:40] for o in other[:10])}" if other else "")
         return kept
 
     def push_work(self, limit: int = 50) -> dict:

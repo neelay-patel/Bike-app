@@ -188,6 +188,20 @@ def test_only_rides_are_downloaded(be, fake):
     assert push(be, ride_file(kind="VIRTUAL_RIDE")).json() == {"kept": 1}
 
 
+def test_every_push_is_logged_without_garmin_user_ids(be, fake, caplog):
+    _, token = be.create_user()
+    connect(be, token)
+    with caplog.at_level("INFO", logger="uvicorn.error"):
+        push(be, ride_file(kind="RUNNING"))
+        push(be, ride_file(user="g-unknown"))
+        push(be, ride_file())
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("garmin push:")]
+    assert lines == ["garmin push: activityFiles 1; kept 0; not rides: RUNNING",
+                     "garmin push: activityFiles 1; kept 0; unknown riders: 1",
+                     "garmin push: activityFiles 1; kept 1"]
+    assert not any("g-unknown" in m or "g-123" in m for m in lines)
+
+
 def test_pushes_not_from_garmin_are_refused(be):
     _, token = be.create_user()
     connect(be, token)
