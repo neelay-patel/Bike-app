@@ -232,8 +232,8 @@ struct ProfilesPanel: View {
             strip
             sparks
             Text(profile.lat.contains { $0 != nil }
-                 ? "Drag across the charts: the dot on the card's map follows you. Tap a line to make it the big one."
-                 : "Drag across the charts to scrub. Tap a line to make it the big one.")
+                 ? "Slide sideways across the charts: the dot on the card's map follows you. Tap a line to make it the big one."
+                 : "Slide sideways across the charts to scrub. Tap a line to make it the big one.")
                 .font(Theme.text(12.5)).foregroundStyle(Theme.inkMuted)
         }
         .padding(16).frame(maxWidth: .infinity, alignment: .leading).surfaceCard()
@@ -347,7 +347,8 @@ struct ProfilesPanel: View {
         .background(GeometryReader { g in
             Color.clear.onAppear { chartWidth = g.size.width }.onChange(of: g.size.width) { _, w in chartWidth = w }
         })
-        .gesture(drag)
+        .sideScrub(scrub(atX:))
+        .simultaneousGesture(tap)
         .revealOnFirstSeen(duration: 1.3)
         .accessibilityLabel(elevation ? "Elevation, with your climbing so far" : "\(info.label) through the ride")
         .accessibilityValue(elevation ? "\(Int(profile.climbed(scrub.idx))) metres climbed" : "")
@@ -416,7 +417,7 @@ struct ProfilesPanel: View {
         }
         .padding(.top, 6)
         .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
-        .simultaneousGesture(drag)
+        .sideScrub(scrub(atX:))
         .sensoryFeedback(.selection, trigger: scrub.focus)      // a click as a line becomes the big one
     }
 
@@ -427,16 +428,22 @@ struct ProfilesPanel: View {
         return "avg \(ProfileChannel.format(profile.average(c.key), c.decimals)) \(c.unit)"
     }
 
-    private var drag: some Gesture {
-        DragGesture(minimumDistance: 0)
-            .onChanged { g in
-                replaying?.cancel()
-                replayAt = nil
-                // The charts and the lines under them are all as wide as the big chart.
-                let f = min(1, max(0, g.location.x / max(1, chartWidth)))
-                let i = Int((f * Double(profile.count - 1)).rounded())
-                if scrub.idx != i { scrub.idx = i; scrub.span = nil }
-            }
+    private func scrub(atX x: CGFloat?) {
+        if let x { scrubTo(x) }
+    }
+
+    /// A tap on the big chart puts the marker there.
+    private var tap: some Gesture {
+        SpatialTapGesture().onEnded { scrubTo($0.location.x) }
+    }
+
+    private func scrubTo(_ x: CGFloat) {
+        replaying?.cancel()
+        replayAt = nil
+        // The charts and the lines under them are all as wide as the big chart.
+        let f = min(1, max(0, x / max(1, chartWidth)))
+        let i = Int((f * Double(profile.count - 1)).rounded())
+        if scrub.idx != i { scrub.idx = i; scrub.span = nil }
     }
 
     private func replay() {
@@ -718,6 +725,56 @@ struct CoachsRead: View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(k.uppercased()).font(Theme.mono(10.5)).tracking(1.4).foregroundStyle(color).frame(width: 86, alignment: .leading)
             Text(v).font(Theme.text(14)).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+// MARK: - Scrubbing that leaves the page its scroll
+
+extension View {
+    /// Scrub with a sideways drag; a drag up or down scrolls the page (4 Dec 2026: a SwiftUI drag took every
+    /// touch on the profile card, so the page only scrolled from the screen's edges). `changed` gets the finger's
+    /// x in this view, and nil when it lifts. On iOS 17, hold for a moment, then drag.
+    @ViewBuilder func sideScrub(_ changed: @escaping (CGFloat?) -> Void) -> some View {
+        if #available(iOS 18.0, *) {
+            gesture(SideScrub(changed: changed))
+        } else {
+            gesture(LongPressGesture(minimumDuration: 0.25)
+                .sequenced(before: DragGesture(minimumDistance: 0))
+                .onChanged { v in
+                    if case .second(true, let d?) = v { changed(d.location.x) }
+                }
+                .onEnded { _ in changed(nil) })
+        }
+    }
+}
+
+/// A pan that only begins when the finger sets off more sideways than up or down; otherwise it fails at once and
+/// the scroll view takes the touch.
+@available(iOS 18.0, *)
+struct SideScrub: UIGestureRecognizerRepresentable {
+    let changed: (CGFloat?) -> Void
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+            guard let pan = g as? UIPanGestureRecognizer else { return true }
+            let v = pan.velocity(in: pan.view)
+            return abs(v.x) > abs(v.y) * 1.2
+        }
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.delegate = context.coordinator
+        return pan
+    }
+
+    func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+        switch pan.state {
+        case .began, .changed: changed(context.converter.localLocation.x)
+        default: changed(nil)
         }
     }
 }
