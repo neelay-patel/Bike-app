@@ -187,7 +187,8 @@ def ride_card(ride: Ride, number: int | None = None, name: str | None = None, he
     elif indoor:
         # A ride game's climbing (Zwift) is real work against gravity: it counts and is shown (19 Nov 2026).
         where = f", in {world[0]}’s {world[1]}" if world else ", indoors"
-        lead = (f"{_num(up)} m in {round(km)} km{where}." if up and up >= 1 else f"{_num(km, 1)} km{where}.")
+        at = f" at {round(s['avg_power'])} W" if s.get("avg_power") else ""
+        lead = (f"{_num(up)} m in {round(km)} km{where}." if up and up >= 1 else f"{_num(km, 1)} km{at}{where}.")
     else:
         lead = f"{_num(up)} m in {round(km)} km." if up else f"{_num(km, 1)} km."
     title = f"{lead} {headline}" if headline else lead
@@ -231,8 +232,11 @@ def ride_card(ride: Ride, number: int | None = None, name: str | None = None, he
 
     # The same six numbers in the same places on every card, indoors or out (27 Nov 2026).
     no_km = km < 0.05
+    # Indoors with no climbing from a ride game, the climbing slot shows average power instead of a big 0 m
+    # (polish audit 02, 4 Dec 2026): power is the indoor ride's headline. Measured power only.
+    watts = s.get("avg_power") if indoor and not (up and up >= 1) else None
     stats = [("Distance", "indoor" if no_km else f"{_hero(km, 1)} km"),
-             ("Climbing", f"{_hero(up or 0)} m"),
+             ("Avg power", f"{_hero(watts)} W") if watts else ("Climbing", f"{_hero(up or 0)} m"),
              ("Moving time", _duration((s["moving_h"] or 0) * 3600)),
              ("Avg heart rate", f"{round(s['avg_hr'])}" if s["avg_hr"] else "–", True),
              ("Avg speed", "indoor" if no_km or not s["avg_kmh"] else f"{_hero(s['avg_kmh'], 1)} km/h"),
@@ -355,7 +359,20 @@ def _split_unit(value: str, f: dict) -> str:
     num, _, unit = value.partition(" ")
     small = (f'<span style="font-family:\'{f["label"]}\',monospace;font-size:13px;font-weight:500;margin-left:4px">'
              f'{html.escape(unit)}</span>') if unit else ""
-    return html.escape(num) + small
+    return _grouped(num) + small
+
+
+def _grouped(num: str) -> str:
+    """1973 as 1,973 with a small comma: Doto's own comma is a full cell wide (polish audit 04, 4 Dec 2026)."""
+    whole, dot, frac = num.partition(".")
+    if not whole.isdigit() or len(whole) <= 3:
+        return html.escape(num)
+    groups = []
+    while len(whole) > 3:
+        groups.insert(0, whole[-3:])
+        whole = whole[:-3]
+    groups.insert(0, whole)
+    return '<span style="font-size:0.5em">,</span>'.join(groups) + (dot + frac)
 
 
 def _dist_to(ride: Ride, target) -> float:

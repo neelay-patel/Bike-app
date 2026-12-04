@@ -72,7 +72,7 @@ struct TrainView: View {
                                 WeekStrip(days: days, done: t.done, total: t.total, phase: t.phase,
                                           weekDone: model.weekDone(days.map(\.date)))
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(CardPress())
                             .arrive(3)
                         }
                         if let c = t.changes?.first { PlanChangeLine(change: c).arrive(3) }
@@ -737,10 +737,24 @@ struct WeekStrip: View {
                     ForEach(Array(days.enumerated()), id: \.element.id) { i, d in
                         mark(d, i).frame(maxWidth: .infinity).frame(height: 40)
                             .accessibilityElement(children: .ignore)
-                            .accessibilityLabel("\(d.letter): \(d.state == "rode" ? "ridden" : d.state == "session" ? (d.title ?? "session") : "rest")")
+                            .accessibilityLabel("\(d.letter): \(d.state == "rode" ? "ridden" + (d.job.map { ", " + JobGlyph.word($0) } ?? "") : d.state == "session" ? (d.title ?? "session") : "rest")")
                     }
                 }
                 .background { progressLine }
+                // Under each ridden day, the job its riding did (polish audit 06).
+                if days.contains(where: { $0.job != nil }) {
+                    HStack(spacing: 0) {
+                        ForEach(days) { d in
+                            Text(d.job.map { JobGlyph.word($0).uppercased() } ?? " ")
+                                .font(Theme.mono(9)).tracking(0.6).foregroundStyle(Theme.cobalt)
+                                .lineLimit(1).minimumScaleFactor(0.7)
+                                .frame(maxWidth: .infinity)
+                        }
+                    }
+                    .accessibilityHidden(true)
+                    .opacity(shown || reduceMotion ? 1 : 0)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.4).delay(1.6), value: shown)
+                }
             }
         }
         .padding(16).surfaceCard(radius: 22).contentShape(Rectangle())
@@ -796,7 +810,14 @@ struct WeekStrip: View {
             }
             if i == nextIndex && on { Ripple(size: 16) }
             switch d.state {
-            case "rode": Circle().fill(Theme.cobalt).frame(width: 18, height: 18)
+            case "rode":
+                if let job = d.job {
+                    Circle().fill(Theme.cobalt).frame(width: 26, height: 26)
+                        .overlay(JobGlyph(job: job).stroke(.white, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+                            .frame(width: 13, height: 11))
+                } else {
+                    Circle().fill(Theme.cobalt).frame(width: 18, height: 18)
+                }
             case "session": Circle().fill(Theme.surface).frame(width: 16, height: 16)
                 .overlay(Circle().stroke(Theme.cobalt, lineWidth: 2))
             default: Capsule().fill(Theme.label.opacity(0.5)).frame(width: 12, height: 3)
@@ -805,6 +826,54 @@ struct WeekStrip: View {
         .scaleEffect(on ? 1 : 0.4)
         .opacity(on ? 1 : 0)
         .animation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.62).delay(delay), value: shown)
+    }
+}
+
+/// A job's little mark, drawn in a ridden day's dot (polish audit 06): punch a spike, top end a double peak,
+/// hold a flat line, long a long wave, easy a small dot.
+struct JobGlyph: Shape {
+    let job: String
+
+    static func word(_ job: String) -> String {
+        switch job {
+        case "punch": "Punch"
+        case "top_end": "Top end"
+        case "hold": "Hold"
+        case "long": "Long"
+        case "easy": "Easy"
+        default: job.capitalized
+        }
+    }
+
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        let w = r.width, h = r.height, x = r.minX, y = r.minY
+        switch job {
+        case "punch":
+            p.move(to: CGPoint(x: x, y: y + h * 0.85))
+            p.addLine(to: CGPoint(x: x + w * 0.3, y: y + h * 0.6))
+            p.addLine(to: CGPoint(x: x + w * 0.5, y: y))
+            p.addLine(to: CGPoint(x: x + w * 0.7, y: y + h * 0.6))
+            p.addLine(to: CGPoint(x: x + w, y: y + h * 0.85))
+        case "top_end":
+            p.move(to: CGPoint(x: x, y: y + h))
+            p.addLine(to: CGPoint(x: x + w * 0.25, y: y + h * 0.1))
+            p.addLine(to: CGPoint(x: x + w * 0.5, y: y + h))
+            p.addLine(to: CGPoint(x: x + w * 0.75, y: y + h * 0.1))
+            p.addLine(to: CGPoint(x: x + w, y: y + h))
+        case "hold":
+            p.move(to: CGPoint(x: x, y: y + h * 0.5))
+            p.addLine(to: CGPoint(x: x + w, y: y + h * 0.5))
+        case "long":
+            p.move(to: CGPoint(x: x, y: y + h * 0.5))
+            p.addCurve(to: CGPoint(x: x + w * 0.5, y: y + h * 0.5),
+                       control1: CGPoint(x: x + w * 0.15, y: y), control2: CGPoint(x: x + w * 0.35, y: y))
+            p.addCurve(to: CGPoint(x: x + w, y: y + h * 0.5),
+                       control1: CGPoint(x: x + w * 0.65, y: y + h), control2: CGPoint(x: x + w * 0.85, y: y + h))
+        default:   // easy
+            p.addEllipse(in: CGRect(x: x + w * 0.5 - 1.5, y: y + h * 0.5 - 1.5, width: 3, height: 3))
+        }
+        return p
     }
 }
 
@@ -867,6 +936,11 @@ struct GoalCard: View {
                     Text(m.unit).font(Theme.text(13, .medium)).foregroundStyle(Theme.inkSoft)
                 }
             }
+            if !m.reached {
+                // Start, now and aim on one track: the bar fills from where the goal began.
+                GoalTrack(progress: m.progress, reached: false, start: m.baseline, current: m.current,
+                          target: m.target, unit: m.unit, on: on, fill: fill)
+            } else {
             HStack(spacing: 10) {
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
@@ -886,9 +960,8 @@ struct GoalCard: View {
                     .scaleEffect(on ? 1 : 0.5).opacity(on ? 1 : 0)
                     .animation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.55)
                         .delay(1.2 + Double(order) * 0.2), value: on)
-                } else if let t = m.target {
-                    Text("Aim \(Int(t))").font(Theme.mono(11)).foregroundStyle(Theme.inkMuted)
                 }
+            }
             }
         }
         .accessibilityElement(children: .combine)

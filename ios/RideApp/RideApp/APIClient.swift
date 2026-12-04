@@ -464,6 +464,7 @@ struct TrainToday: Decodable {
         let date: String
         let state: String          // rode | session | rest
         let title: String?
+        let job: String?           // the job a ridden day's riding did: punch, top_end, hold, long, easy
         let today: Bool
 
         var letter: String { GoalText.date(date)?.formatted(.dateTime.weekday(.narrow)) ?? "" }

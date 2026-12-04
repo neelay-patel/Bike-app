@@ -16,9 +16,58 @@ enum FitnessColors {
     static func status(_ s: String) -> Color {
         switch s {
         case "better": Theme.cobalt
-        case "worse": worse
-        default: Theme.inkSoft
+        default: Theme.inkSoft      // a dip is said in ink, not alarm red (polish audit 03, 4 Dec 2026)
         }
+    }
+
+    /// The row's word, friendlier than the engine's: "Dipped" rather than "Worse".
+    static func word(_ row: RecoverySummary.Fitness.Row) -> String {
+        switch row.status {
+        case "better": "Getting better"
+        case "worse": "Dipped"
+        case "steady": "Holding"
+        default: row.word
+        }
+    }
+
+    /// Short and lower case, for the small charts: "holding", "dipped", "better".
+    static func shortWord(_ row: RecoverySummary.Fitness.Row) -> String {
+        switch row.status {
+        case "better": "better"
+        case "worse": "dipped"
+        case "steady": "holding"
+        default: ""
+        }
+    }
+}
+
+/// The fitness headline, leading with what's going well (polish audit 03): "HRV is holding steady. Three dipped a
+/// little." rather than "0 of 4 getting better".
+enum FitnessWords {
+    static func headline(_ f: RecoverySummary.Fitness) -> String {
+        let rows = f.rows.filter { $0.status != "unknown" }
+        guard !rows.isEmpty else { return f.text ?? "" }
+        let better = rows.filter { $0.status == "better" }
+        let steady = rows.filter { $0.status == "steady" }
+        let dipped = rows.filter { $0.status == "worse" }
+        if better.count == rows.count { return "All \(spell(rows.count)) getting better!" }
+        if dipped.count == rows.count { return "All \(spell(rows.count)) dipped a little." }
+        var out: [String] = []
+        if !better.isEmpty { out.append("\(names(better)) \(better.count == 1 ? "is" : "are") getting better.") }
+        if !steady.isEmpty { out.append("\(names(steady)) \(steady.count == 1 ? "is" : "are") holding steady.") }
+        if !dipped.isEmpty {
+            out.append(dipped.count == 1 ? "\(dipped[0].short) dipped a little." : "\(spell(dipped.count).capitalized) dipped a little.")
+        }
+        return out.joined(separator: " ")
+    }
+
+    private static func names(_ rows: [RecoverySummary.Fitness.Row]) -> String {
+        let n = rows.map(\.short)
+        return n.count <= 1 ? (n.first ?? "") : n.dropLast().joined(separator: ", ") + " and " + n.last!
+    }
+
+    private static func spell(_ n: Int) -> String {
+        ["no", "one", "two", "three", "four", "five", "six"][min(n, 6)]
     }
 }
 
@@ -67,6 +116,76 @@ struct DotWeeks: View {
     }
 }
 
+/// Press or drag across a row of week columns to read that week's value, with a tick for each column passed;
+/// the row's best sits at the top left (polish audit 07 and 16, 4 Dec 2026).
+struct WeekPicker<Chart: View>: View {
+    let row: RecoverySummary.Fitness.Row
+    @ViewBuilder var chart: Chart
+    @State private var picked: Int?
+
+    var body: some View {
+        chart
+            .overlay(alignment: .topLeading) {
+                if picked == nil {
+                    Text("BEST \(FitnessFormat.value(row.best, row.decimals))")
+                        .font(Theme.mono(9.5)).tracking(1).foregroundStyle(Theme.label)
+                        .padding(.horizontal, 5).padding(.vertical, 2)
+                        .background(Theme.surface.opacity(0.9), in: Capsule())
+                        .accessibilityHidden(true)
+                }
+            }
+            .overlay {
+                GeometryReader { geo in
+                    let n = max(1, row.weeks.count)
+                    let w = geo.size.width / CGFloat(n)
+                    ZStack(alignment: .topLeading) {
+                        Color.clear.contentShape(Rectangle())
+                        if let i = picked, i < row.weeks.count {
+                            Rectangle().fill(Theme.ink.opacity(0.08))
+                                .frame(width: w, height: geo.size.height)
+                                .offset(x: CGFloat(i) * w)
+                            Text(label(i)).font(Theme.mono(10.5)).foregroundStyle(.white)
+                                .padding(.horizontal, 7).padding(.vertical, 4)
+                                .background(Theme.ink, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                .fixedSize()
+                                .offset(x: min(max(0, CGFloat(i) * w - 50), geo.size.width - 150), y: -26)
+                        }
+                    }
+                    // A tap shows that week for a moment; press and hold, then drag, to run along the weeks.
+                    // (A plain drag would take the page's scroll.)
+                    .onTapGesture { p in pick(min(n - 1, max(0, Int(p.x / w))), linger: true) }
+                    .gesture(LongPressGesture(minimumDuration: 0.25)
+                        .sequenced(before: DragGesture(minimumDistance: 0))
+                        .onChanged { v in
+                            if case .second(true, let drag?) = v { pick(min(n - 1, max(0, Int(drag.location.x / w))), linger: false) }
+                        }
+                        .onEnded { _ in withAnimation(.easeOut(duration: 0.2)) { picked = nil } })
+                }
+            }
+            .sensoryFeedback(.selection, trigger: picked)
+    }
+
+    @State private var hide: Task<Void, Never>?
+
+    private func pick(_ i: Int, linger: Bool) {
+        picked = i
+        hide?.cancel()
+        guard linger else { return }
+        hide = Task {
+            try? await Task.sleep(for: .seconds(2.5))
+            if !Task.isCancelled { withAnimation(.easeOut(duration: 0.2)) { picked = nil } }
+        }
+    }
+
+    private func label(_ i: Int) -> String {
+        let back = row.weeks.count - 1 - i
+        let day = Calendar.current.date(byAdding: .day, value: -7 * back, to: Date()) ?? Date()
+        let when = back == 0 ? "THIS WEEK" : day.formatted(.dateTime.month(.abbreviated).day()).uppercased()
+        let v = row.weeks[i].map { FitnessFormat.value($0, row.decimals) + (row.unit.isEmpty ? "" : " " + row.unit) } ?? "no reading"
+        return "\(when) · \(v)"
+    }
+}
+
 /// The arrow in its disc: the number's direction, coloured by better or worse.
 struct FitnessArrow: View {
     let direction: String
@@ -75,7 +194,7 @@ struct FitnessArrow: View {
 
     var body: some View {
         let fg = status == "steady" || status == "unknown" ? Theme.label : FitnessColors.status(status)
-        let bg: Color = status == "better" ? Color(hex: 0xE3E8F7) : status == "worse" ? Color(hex: 0xFBE3E8) : Color(hex: 0xECE6E7)
+        let bg: Color = status == "better" ? Color(hex: 0xE3E8F7) : Color(hex: 0xECE6E7)
         Image(systemName: direction == "up" ? "arrow.up" : direction == "down" ? "arrow.down" : "minus")
             .font(.system(size: size * 0.5, weight: .bold))
             .foregroundStyle(fg)
@@ -101,12 +220,13 @@ struct FitnessSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Fitness and recovery").font(Theme.heading(28)).foregroundStyle(Theme.ink)
-            if let text = fitness.text {
+            if fitness.text != nil {
                 HStack(spacing: 10) {
                     HStack(spacing: 4) {
                         ForEach(fitness.rows) { FitnessArrow(direction: $0.direction, status: $0.status) }
                     }
-                    Text(text).font(Theme.text(16, .medium)).foregroundStyle(Theme.ink)
+                    Text(FitnessWords.headline(fitness) + (fitness.since.map { " Since \($0)." } ?? ""))
+                        .font(Theme.text(16, .medium)).foregroundStyle(Theme.ink)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.top, 4).padding(.bottom, 6)
@@ -139,9 +259,11 @@ struct FitnessSection: View {
                     Text(row.unit).font(Theme.text(12)).foregroundStyle(Theme.label)
                 }
             }
-            DotWeeks(row: row, now: FitnessColors.status(row.status))
+            WeekPicker(row: row) {
+                DotWeeks(row: row, now: FitnessColors.status(row.status))
+            }
             months(row)
-            (Text(row.word).font(Theme.text(14, .semibold)) + Text(" · " + row.text).font(Theme.text(14)))
+            (Text(FitnessColors.word(row)).font(Theme.text(14, .semibold)) + Text(" · " + row.text).font(Theme.text(14)))
                 .foregroundStyle(FitnessColors.status(row.status))
                 .fixedSize(horizontal: false, vertical: true)
             if open == row.kind, let detail = detail(row) {
@@ -152,7 +274,7 @@ struct FitnessSection: View {
         }
         .padding(.vertical, 10)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(row.name), \(FitnessFormat.value(row.now, row.decimals)) \(row.unit). \(row.word), \(row.text).")
+        .accessibilityLabel("\(row.name), \(FitnessFormat.value(row.now, row.decimals)) \(row.unit). \(FitnessColors.word(row)), \(row.text).")
     }
 
     /// Month names under the columns, where a month starts.
@@ -233,10 +355,8 @@ struct FitnessCard: View {
                     Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.cobaltSoft)
                 }
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text("\(fitness.better)").font(Theme.hero(60)).foregroundStyle(FitnessColors.yellow)
-                    Text("of \(fitness.counted) getting better").font(Theme.heading(26)).foregroundStyle(.white)
-                }
+                Text(FitnessWords.headline(fitness)).font(Theme.heading(26)).foregroundStyle(.white)
+                    .fixedSize(horizontal: false, vertical: true)
                 // The four week charts: a little bigger since 1 Dec 2026 (dots 5 not 4, 5 rows not 4, the number 24 not
                 // 21), so they're easier to read; the card had room.
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], alignment: .leading, spacing: 16) {
@@ -244,13 +364,15 @@ struct FitnessCard: View {
                         HStack(alignment: .bottom, spacing: 9) {
                             DotWeeks(row: row, last: 14, rows: 5, dot: 5, gap: 2,
                                      now: row.status == "better" ? FitnessColors.yellow
-                                        : row.status == "worse" ? FitnessColors.pink : .white,
+                                        : row.status == "worse" ? Color(hex: 0xB9C6EC) : .white,
                                      dim: Color(hex: 0x5B74BD), then: Color(hex: 0xB9C6EC), best: nil, columnGap: 1.2)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(FitnessFormat.value(row.now, row.decimals)).font(Theme.hero(24)).foregroundStyle(.white)
                                     .lineLimit(1).minimumScaleFactor(0.8)
                                 Text(row.short.uppercased()).font(Theme.mono(10.5)).tracking(1).foregroundStyle(Theme.cobaltSoft)
                                     .lineLimit(1).minimumScaleFactor(0.8)
+                                Text(FitnessColors.shortWord(row)).font(Theme.text(12, .medium))
+                                    .foregroundStyle(row.status == "better" ? FitnessColors.yellow : .white)
                             }
                         }
                     }
@@ -262,7 +384,7 @@ struct FitnessCard: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Your fitness: \(fitness.text ?? ""). Opens You.")
+        .accessibilityLabel("Your fitness: \(FitnessWords.headline(fitness)) Opens You.")
     }
 }
 
@@ -367,6 +489,9 @@ struct RideFeelCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .surfaceCard(radius: 22)
         .transition(.opacity)
+        // A soft tap as the answer lights up, before it's saved (polish audit 12).
+        .sensoryFeedback(.impact(weight: .light), trigger: pending?.feel) { _, new in new != nil }
+        .sensoryFeedback(.error, trigger: failed) { _, new in new }
     }
 
     private var day: String {

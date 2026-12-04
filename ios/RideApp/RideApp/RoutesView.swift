@@ -190,6 +190,7 @@ struct CourseRow: View {
         HStack(alignment: .top, spacing: 14) {
             DrawnRoute(points: course.shape)
                 .frame(width: 52, height: 52)
+                .overlay { StartDot(points: course.shape) }       // the start, as the yellow summit (polish audit 18)
                 .padding(6)
                 .background(Theme.ground, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             VStack(alignment: .leading, spacing: 5) {
@@ -205,12 +206,17 @@ struct CourseRow: View {
                         .font(Theme.text(13)).foregroundStyle(Theme.heart)
                 default:
                     Text(facts).font(Theme.mono(12)).foregroundStyle(Theme.inkMuted)
+                    if let chip = surfaceChip {
+                        Text(chip).font(Theme.text(12, .medium)).foregroundStyle(Theme.ink)
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .background(course.gravelShare ?? 0 >= 0.05 ? Theme.sand : Theme.surfaceSelected, in: Capsule())
+                    }
                     if let plan = course.plan, !plan.why.isEmpty {
                         Text(plan.why.joined(separator: " · "))
                             .font(Theme.text(13)).foregroundStyle(Theme.cobalt)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    ForEach(course.verdict.prefix(2), id: \.self) { v in VerdictLine(verdict: v, compact: true) }
+                    ForEach(listVerdicts, id: \.self) { v in VerdictLine(verdict: v, compact: true) }
                 }
             }
             Spacer(minLength: 0)
@@ -223,9 +229,37 @@ struct CourseRow: View {
         var parts: [String] = []
         if let km = course.km { parts.append("\(Format.number(km, decimals: 1)) km") }
         if let m = course.ascentM { parts.append("\(Int(m)) m") }
-        if let g = course.gravelShare { parts.append("\(Int((g * 100).rounded()))% off-road") }
         if let t = course.timeS { parts.append("~" + Format.duration(hours: t / 3600)) }
         return parts.joined(separator: " · ").uppercased()
+    }
+
+    /// The surface said once, as a chip: "Road" or "Gravel 58%" (polish audit 08: the row used to say it three
+    /// ways, then "No singletrack" on a road loop).
+    private var surfaceChip: String? {
+        guard let g = course.gravelShare else { return nil }
+        let pct = Int((g * 100).rounded())
+        return pct < 5 ? "Road" : pct >= 95 ? "Gravel" : "Gravel \(pct)%"
+    }
+
+    /// The checks worth a line in the list: not the surface share (the chip says it) nor a plain "No singletrack."
+    private var listVerdicts: [Course.Verdict] {
+        Array(course.verdict.filter { !$0.text.contains("% off pavement") && $0.text != "No singletrack." }.prefix(2))
+    }
+}
+
+/// The route's start on a small outline: a yellow dot with a dark edge, the Rohv summit.
+struct StartDot: View {
+    let points: [[Double]]
+
+    var body: some View {
+        GeometryReader { geo in
+            if let p = points.first(where: { $0.count == 2 }) {
+                Circle().fill(Theme.stripes[3]).frame(width: 8, height: 8)
+                    .overlay(Circle().stroke(Theme.ink, lineWidth: 1))
+                    .position(x: p[0] * geo.size.width, y: p[1] * geo.size.height)
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -799,6 +833,11 @@ struct RouteMap: View {
                         .overlay(Circle().stroke(.white, lineWidth: 2))
                 }
             }
+            // A porcelain halo under the whole route, so it reads on a busy map (polish audit 18).
+            ForEach(Array(report.stretches.enumerated()), id: \.offset) { _, s in
+                MapPolyline(coordinates: s.points.compactMap(coord))
+                    .stroke(Theme.surface, style: StrokeStyle(lineWidth: 8, lineCap: .round, lineJoin: .round))
+            }
             ForEach(Array(report.stretches.enumerated()), id: \.offset) { _, s in
                 MapPolyline(coordinates: s.points.compactMap(coord))
                     .stroke(SurfaceColor.light(s.class), style: StrokeStyle(lineWidth: s.class == "paved" ? 3.5 : 4.5,
@@ -827,7 +866,9 @@ struct RouteMap: View {
             }
             if let start = coord(report.start) {
                 Annotation("Start", coordinate: start) {
-                    Circle().fill(Theme.ink).frame(width: 14, height: 14).overlay(Circle().stroke(.white, lineWidth: 2.5))
+                    Circle().fill(Theme.stripes[3]).frame(width: 16, height: 16)
+                        .overlay(Circle().stroke(Theme.ink, lineWidth: 2))
+                        .overlay(Circle().stroke(.white, lineWidth: 2).padding(-2))
                 }
             }
         }
@@ -925,6 +966,16 @@ struct SurfaceProfile: View {
                     ctx.fill(Path(ellipseIn: CGRect(x: p.x - 3, y: p.y - 3, width: 6, height: 6)), with: .color(.white))
                 }
             }
+            // The high point, labelled (polish audit 07): how high the route goes, and where.
+            if let top = pts.max(by: { $0.ele < $1.ele }) {
+                let p = at(top.km, top.ele)
+                ctx.fill(Path(ellipseIn: CGRect(x: p.x - 3.5, y: p.y - 3.5, width: 7, height: 7)), with: .color(Theme.stripes[3]))
+                let right = p.x > size.width * 0.7
+                ctx.draw(Text("HIGH \(Format.number(top.ele, decimals: 0)) M").font(Theme.mono(10)).foregroundColor(.white),
+                         at: CGPoint(x: p.x + (right ? -7 : 7), y: max(8, p.y - 2)), anchor: right ? .trailing : .leading)
+            }
+            ctx.draw(Text("LOW \(Format.number(lo, decimals: 0)) M").font(Theme.mono(10)).foregroundColor(Theme.panelLabel),
+                     at: CGPoint(x: 2, y: plotH - 8), anchor: .leading)
             ctx.draw(Text("0").font(Theme.mono(11)).foregroundColor(Theme.panelLabel),
                      at: CGPoint(x: 0, y: size.height - 6), anchor: .leading)
             ctx.draw(Text("\(Format.number(total, decimals: 1)) KM").font(Theme.mono(11)).foregroundColor(Theme.panelLabel),
@@ -1027,6 +1078,7 @@ struct PlanBox: View {
     @State private var text = ""
     @State private var asked = ""            // the words the current result came from
     @State private var result: PlanResult?
+    @State private var found = 0
     @State private var busy = false
     @State private var lookingUp = false     // asking Apple Maps where a place is
     @State private var error: String?
@@ -1041,6 +1093,10 @@ struct PlanBox: View {
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
+        generator.sensoryFeedback(.success, trigger: found)
+    }
+
+    private var generator: some View {
         VStack(alignment: .leading, spacing: 12) {
             // Titled like the Route Enhancer below it, so it reads as a feature, not a disabled form (20 Nov 2026).
             HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -1241,6 +1297,7 @@ struct PlanBox: View {
                 if !r.courses.isEmpty {
                     made = r.courses
                     onMade(r.courses)
+                    found += 1          // a success tap as the routes arrive (polish audit 12)
                 }
             } catch {
                 if Task.isCancelled { return }

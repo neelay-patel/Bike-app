@@ -149,20 +149,42 @@ struct LevelLine: View {
     var empty: Color = Color(hex: 0x3352A6)   // cobaltLine in design/tokens.json
     var text: Color = Color(hex: 0xE3E8F7)
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The dots light one by one the first time you see them, and the next one pulses when you're within 5% of
+    /// it (polish audit 17, 4 Dec 2026).
+    @State private var lit = false
+    @State private var pulse = false
+
     var body: some View {
         let filled = Int((tally.progress * 10).rounded(.down))
+        let close = filled < 10 && tally.progress >= 0.95       // within 5% of the next level
         HStack(spacing: 8) {
             Text("LV \(tally.level)").font(Theme.mono(10)).tracking(1.2).foregroundStyle(Theme.ink)
                 .padding(.horizontal, 7).padding(.vertical, 3).background(Theme.sand, in: Capsule())
             HStack(spacing: 3) {
                 ForEach(0..<10, id: \.self) { i in
-                    Circle().fill(i < filled ? Theme.sand : empty).frame(width: 6, height: 6)
+                    let on = i < filled && (lit || reduceMotion)
+                    Circle().fill(on ? Theme.sand : empty).frame(width: 6, height: 6)
+                        .scaleEffect(on && !reduceMotion ? 1 : (i < filled ? 0.6 : 1))
+                        .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.5)
+                            .delay(0.3 + Double(i) * 0.07), value: lit)
+                        .overlay {
+                            if close && i == filled && !reduceMotion {
+                                Circle().stroke(Theme.sand, lineWidth: 1.5)
+                                    .scaleEffect(pulse ? 2 : 1).opacity(pulse ? 0 : 0.9)
+                                    .animation(.easeOut(duration: 1.6).repeatForever(autoreverses: false), value: pulse)
+                            }
+                        }
                 }
             }
             Text(LevelText.toNext(tally)).font(Theme.mono(11)).foregroundStyle(text).lineLimit(1).minimumScaleFactor(0.8)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Level \(tally.level). \(LevelText.toNext(tally)).")
+        .onFirstSeen {
+            lit = true
+            Task { try? await Task.sleep(for: .seconds(1.2)); pulse = true }
+        }
     }
 }
 

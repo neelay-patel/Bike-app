@@ -17,6 +17,8 @@ struct RidesView: View {
     /// Only rides that arrive while you're looking at Efforts count as seen (not while you're on another tab
     /// or a ride's screen): otherwise they'd be marked seen, and celebrated, out of sight.
     @State private var onScreen = false
+    /// What the last pull found, shown for a moment at the top.
+    @State private var checked: CheckResult?
 
     private var visible: [RideSummary] { model.rides.filter { $0.hidden == nil } }
     /// One per effort: its main ride.
@@ -47,7 +49,7 @@ struct RidesView: View {
                                    since: freshSince > 0 ? Date(timeIntervalSince1970: freshSince) : nil)
                     }
                     if let month = MonthTotal(rides: visible) {
-                        MonthStrip(month: month)
+                        MonthStrip(month: month, efforts: efforts)
                     }
                     // Today's session or rest, in one line: the Coach tab has the rest (27 Nov 2026).
                     if let t = model.today, t.state != "no_plan" { NextLine(today: t) }
@@ -84,9 +86,31 @@ struct RidesView: View {
             }
             .toolbar(.hidden, for: .navigationBar)
             .refreshable {
-                await health.syncNew()
-                _ = try? await APIClient().refreshSources()
+                // Pull to check (polish audit 13, 4 Dec 2026): it says what it found, even when that's nothing.
+                let before = Set(efforts.map(\.rideId))
+                let fromWatch = await health.syncNew()
+                let fromGarmin = (try? await APIClient().refreshSources()) ?? 0
                 await model.refresh()
+                let found = efforts.filter { !before.contains($0.rideId) }.count
+                withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
+                    checked = CheckResult(found: max(found, fromWatch + fromGarmin > 0 ? 1 : 0),
+                                          connections: model.connections)
+                }
+            }
+            .overlay(alignment: .top) {
+                if let checked {
+                    CheckPill(result: checked)
+                        .padding(.top, 6)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .task(id: checked.id) {
+                            try? await Task.sleep(for: .seconds(2.8))
+                            withAnimation(.easeIn(duration: 0.25)) { self.checked = nil }
+                        }
+                }
+            }
+            .sensoryFeedback(trigger: checked?.id) { _, new in
+                guard new != nil, let c = checked else { return nil }
+                return c.found > 0 ? .success : .impact(weight: .light)
             }
             .onAppear { onScreen = true; markSeen() }
             .onDisappear { onScreen = false }
@@ -113,6 +137,50 @@ struct RidesView: View {
             try? await Task.sleep(for: .milliseconds(700))   // after the new card has landed
             withAnimation(.spring(response: 0.55, dampingFraction: 0.82)) { celebrateSince = since }
         }
+    }
+}
+
+/// What a pull to check found: new rides, or all caught up (and when each source last answered), or a
+/// source that isn't answering.
+struct CheckResult {
+    let id = UUID()
+    let found: Int
+    let connections: [Connection]
+
+    var text: String {
+        if found > 0 { return found == 1 ? "A new ride is in!" : "\(found) new rides are in!" }
+        if let down = connections.first(where: { $0.state == "error" }) {
+            return "\(down.name) isn't answering. We'll keep trying."
+        }
+        let synced = connections.filter { $0.state == "connected" && $0.lastSyncAt != nil }
+        guard let last = synced.max(by: { ($0.lastSyncAt ?? 0) < ($1.lastSyncAt ?? 0) }), let at = last.lastSyncAt else {
+            return "All caught up."
+        }
+        let ago = Date(timeIntervalSince1970: at).formatted(.relative(presentation: .named, unitsStyle: .abbreviated))
+        return "All caught up · \(last.name) checked \(ago)"
+    }
+
+    var isProblem: Bool { found == 0 && connections.contains { $0.state == "error" } }
+}
+
+struct CheckPill: View {
+    let result: CheckResult
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if result.found > 0 {
+                Circle().fill(Theme.stripes[3]).frame(width: 8, height: 8)
+            } else {
+                Image(systemName: result.isProblem ? "wifi.exclamationmark" : "checkmark")
+                    .font(.system(size: 11, weight: .bold))
+            }
+            Text(result.text).font(Theme.text(13, .semibold)).lineLimit(1)
+        }
+        .foregroundStyle(result.found > 0 ? .white : Theme.ink)
+        .padding(.horizontal, 14).padding(.vertical, 9)
+        .background(result.found > 0 ? AnyShapeStyle(Theme.cobalt) : AnyShapeStyle(.regularMaterial), in: Capsule())
+        .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -336,7 +404,7 @@ struct RideDetailView: View {
                         Text(Format.addedLine(a, main: ride.provenance["channel:lat"] ?? ride.provenance["total:distance_m"]))
                             .font(Theme.text(13)).foregroundStyle(Theme.inkSoft).fixedSize(horizontal: false, vertical: true)
                     }
-                    Text(useLine).font(Theme.mono(11)).foregroundStyle(Theme.label)
+                    if !useLine.isEmpty { Text(useLine).font(Theme.mono(11)).foregroundStyle(Theme.label) }
                 }
                 .padding(.horizontal, 4).padding(.top, 4)
             }
@@ -416,6 +484,16 @@ struct RideDetailView: View {
 
     private var secondary: String? {
         var parts: [String] = []
+        // With the profiles shown, the moments and lines already carry speed, power, best minute and cadence:
+        // say only what they don't (polish audit 05, 4 Dec 2026).
+        if rideProfile != nil {
+            if let v = ride.summary.hrDrop60S { parts.append("heart rate fell \(Int(v.rounded())) bpm in the minute after") }
+            if let v = ride.summary.calories {
+                let from = ride.provenance["total:calories"].map(Format.sourceName) ?? ""
+                parts.append("\(Format.number(v, decimals: 0)) kcal" + (from.isEmpty ? "" : " (\(from))"))
+            }
+            return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        }
         let powerLeads = ride.noDistance && ride.summary.power60S != nil  // already in the panel
         if !ride.noDistance, ride.summary.avgHr != nil, let v = ride.summary.avgKmh { parts.append("\(Format.number(v, decimals: 1)) km/h average") }
         if !powerLeads, let v = ride.summary.avgPower { parts.append("\(Int(v.rounded())) W average") }
@@ -429,9 +507,10 @@ struct RideDetailView: View {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
+    /// Only when a source holds something back (AI or sharing not yet cleared); "yes · yes" said nothing.
     private var useLine: String {
         ["ai": "AI insights", "share": "Sharing"].sorted { $0.key < $1.key }.compactMap { key, label in
-            guard let p = ride.use[key] else { return nil }
+            guard let p = ride.use[key], !p.allowed else { return nil }
             return p.allowed ? "\(label): yes" : "\(label): not yet (\(p.blockedBy.map(Format.sourceName).joined(separator: ", ")) terms)"
         }.joined(separator: " · ")
     }
@@ -608,6 +687,25 @@ enum Format {
         v.formatted(.number.precision(.fractionLength(decimals)).grouping(.never))
     }
 
+    /// A dot-matrix hero number with its thousands marked by a small dotted comma at the hero's own size.
+    static func heroGrouped(_ v: Double, decimals: Int, size: CGFloat) -> Text {
+        let plain = hero(v, decimals: decimals)
+        let parts = plain.split(separator: ".", maxSplits: 1).map(String.init)
+        var whole = parts[0]
+        let sign = whole.hasPrefix("-") ? "-" : ""
+        if !sign.isEmpty { whole.removeFirst() }
+        guard whole.count > 3 else { return Text(plain) }
+        var groups: [String] = []
+        while whole.count > 3 { groups.insert(String(whole.suffix(3)), at: 0); whole.removeLast(3) }
+        groups.insert(whole, at: 0)
+        var out = Text(sign + groups[0])
+        for g in groups.dropFirst() {
+            out = out + Text(",").font(Theme.hero(size * 0.5)) + Text(g)
+        }
+        if parts.count > 1 { out = out + Text("." + parts[1]) }
+        return out
+    }
+
     static func number(_ v: Double, decimals: Int) -> String {
         v.formatted(.number.precision(.fractionLength(decimals)).grouping(.automatic))
     }
@@ -755,7 +853,8 @@ struct EffortPanel: View {
                     }
                     if let plan = effort?.plan {
                         Divider().overlay(Theme.line).padding(.vertical, 2)
-                        MonoLabel("Counted as \(plan.title)")
+                        // The coach's read above says what it counted as; this is the plan against the ride.
+                        MonoLabel("Planned against ridden")
                         PlannedVsRidden(summary: plan.summary, lines: plan.lines, sets: plan.sets)
                     }
                 }

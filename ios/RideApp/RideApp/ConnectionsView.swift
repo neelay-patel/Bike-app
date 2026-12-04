@@ -24,6 +24,9 @@ struct AppleHealthCard: View {
     @EnvironmentObject var health: HealthSync
     @State private var since = Calendar.current.date(from: DateComponents(year: 2025, month: 1, day: 1))!
     @State private var confirmDisconnect = false
+    @State private var older = false
+
+    private var watchRides: Int? { model.connections.first { $0.provider == "apple_health" }?.recordings }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -33,8 +36,13 @@ struct AppleHealthCard: View {
                 Spacer()
                 StateBadge(state: health.isConnected ? "connected" : "not_connected")
             }
-            Text("Cycling workouts, their routes, and the heart rate, calories, distance, power, cadence and speed recorded during them. For recovery: heart rate for 3 minutes after each ride, VO2 max, HRV, resting heart rate and Cardio Recovery. Recovery data is only ever shown to you.")
-                .font(Theme.text(14)).foregroundStyle(Theme.inkSoft)
+            if health.isConnected, let n = watchRides {
+                MonoLabel(n == 0 ? "No rides yet" : "\(n) rides")
+            }
+            // Settings that breathe (polish audit 19, 4 Dec 2026): one sentence, the full list folded away.
+            Text("Your Watch rides, and how you're recovering.")
+                .font(Theme.text(15)).foregroundStyle(Theme.inkSoft)
+            WhatWeRead("Cycling workouts, their routes, and the heart rate, calories, distance, power, cadence and speed recorded during them. For recovery: heart rate for 3 minutes after each ride, VO2 max, HRV, resting heart rate and Cardio Recovery. Recovery data is only ever shown to you.")
             if health.isConnected && health.needsPermission {
                 Button("Allow new data") { Task { await health.allowNewData(); await model.refresh() } }
                     .buttonStyle(PrimaryButton())
@@ -43,8 +51,17 @@ struct AppleHealthCard: View {
                 Text("On the Health screen, turn on every item and choose \"All Recorded Data\" so older rides can be imported. For new rides to arrive in the background, keep Background App Refresh on for Rohv.")
                     .font(Theme.text(13)).foregroundStyle(Theme.inkMuted)
             }
-            DatePicker("Import rides since", selection: $since, displayedComponents: .date)
-                .font(Theme.text(15)).tint(Theme.cobalt)
+            if !health.isConnected {
+                DatePicker("Import rides since", selection: $since, displayedComponents: .date)
+                    .font(Theme.text(15)).tint(Theme.cobalt)
+            } else {
+                // Older rides, folded away once connected: it's done once, rarely again.
+                DisclosureGroup("Import older rides", isExpanded: $older) {
+                    DatePicker("Since", selection: $since, displayedComponents: .date)
+                        .font(Theme.text(15)).tint(Theme.cobalt).padding(.top, 6)
+                }
+                .font(Theme.text(14, .medium)).tint(Theme.inkMuted)
+            }
             if let p = health.progress {
                 ProgressView(value: Double(p.done), total: Double(max(p.total, 1))) {
                     Text("Sending \(p.done) of \(p.total)").font(Theme.mono(12))
@@ -56,8 +73,10 @@ struct AppleHealthCard: View {
             }
             HStack {
                 if health.isConnected {
-                    Button("Import history") { Task { await health.importHistory(since: since); await model.refresh() } }
-                        .buttonStyle(SecondaryButton())
+                    if older {
+                        Button("Import") { Task { await health.importHistory(since: since); await model.refresh() } }
+                            .buttonStyle(SecondaryButton())
+                    }
                     Spacer()
                     Button("Disconnect", role: .destructive) { confirmDisconnect = true }
                         .buttonStyle(SecondaryButton(color: Theme.heart))
@@ -87,6 +106,16 @@ struct ProviderCard: View {
 
     private var connected: Bool { connection.state != "not_connected" }
 
+    /// "412 rides · checked 5 min ago"
+    private var status: String {
+        var parts = [connection.recordings == 0 ? "No rides yet" : "\(connection.recordings) rides"]
+        if let at = connection.lastSyncAt {
+            parts.append("checked " + Date(timeIntervalSince1970: at)
+                .formatted(.relative(presentation: .named, unitsStyle: .abbreviated)))
+        }
+        return parts.joined(separator: " · ")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: connection.provider == "garmin" ? .center : .firstTextBaseline) {
@@ -99,18 +128,18 @@ struct ProviderCard: View {
                 Spacer()
                 StateBadge(state: connection.availability == "available" ? connection.state : connection.availability)
             }
-            Text(connection.gives).font(Theme.text(14)).foregroundStyle(Theme.inkSoft)
+            if connected, connection.availability == "available" { MonoLabel(status) }
             if !connection.notes.isEmpty {
-                Text(connection.notes).font(Theme.text(13)).foregroundStyle(Theme.inkMuted)
+                Text(connection.notes).font(Theme.text(15)).foregroundStyle(Theme.inkSoft)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            WhatWeRead(connection.gives)
             if let detail = connection.detail {
                 Text(detail).font(Theme.text(13)).foregroundStyle(Theme.heart)
             }
             if connection.availability == "available" {
                 HStack {
                     if connected {
-                        Text(connection.recordings == 0 ? "No rides yet" : "\(connection.recordings) rides")
-                            .font(Theme.mono(12)).foregroundStyle(Theme.inkMuted)
                         Spacer()
                         // A key that stopped working (they expire): a new one, keeping every ride (4 Dec 2026).
                         if connection.auth == "api_key" && connection.state == "error" {
@@ -276,5 +305,25 @@ struct SecondaryButton: ButtonStyle {
             .padding(.horizontal, 14).frame(minHeight: 44)
             .background(configuration.isPressed ? Theme.surfaceSelected : Theme.surface, in: Capsule())
             .overlay(Capsule().stroke(Theme.line, lineWidth: 1))
+    }
+}
+
+/// What a source reads, folded away under one line (polish audit 19, 4 Dec 2026).
+struct WhatWeRead: View {
+    let text: String
+    @State private var open = false
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $open) {
+            Text(text).font(Theme.text(13)).foregroundStyle(Theme.inkMuted)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 4)
+        } label: {
+            Text("What we read").font(Theme.text(14, .medium)).foregroundStyle(Theme.inkMuted)
+        }
+        .tint(Theme.inkMuted)
     }
 }

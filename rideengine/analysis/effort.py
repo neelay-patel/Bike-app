@@ -455,7 +455,7 @@ def phases(ride) -> dict:
         from .climbs import find_climbs
         climbs = [{k: c[k] for k in ("km_into_ride", "length_m", "gain_m", "grade", "seconds", "avg_hr", "avg_power")}
                   | {"start_s": round(c["date_t"] - ride.start)} for c in find_climbs(ride)]
-    out = {"basis": basis, "indoor": ride.indoor, "phases": found, "pushes": pushes, "drift": drift, "series": series,
+    out = {"basis": basis, "indoor": ride.indoor, "climbed": ((ride.totals or {}).get("ascent_m") or 0) >= 1, "phases": found, "pushes": pushes, "drift": drift, "series": series,
            "sets": sets,
            "climbs": climbs, "short_pauses": {"count": len(short), "seconds": sum(b - a for a, b in short)}}
     out["lines"] = lines(out)
@@ -590,7 +590,8 @@ def lines(p: dict) -> list[str]:
                         text += f", cadence down to {min(cs)} rpm"
                     if held:
                         text += " (power held, more force on the pedals)"
-                    out.append(text + (": likely the climbs." if p.get("indoor") else "."))
+                    # A ride game's climbs, only when the game reported climbing (a KICKR in ERG has none).
+                    out.append(text + (": likely the climbs." if p.get("indoor") and p.get("climbed", True) else "."))
             else:
                 out.append(f"{head}, {_min(f['minutes'])} at heart rate {f['hr']}" +
                            (f", up to {f['hr_max']}." if f["hr_max"] else "."))

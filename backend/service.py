@@ -1587,11 +1587,19 @@ class Backend:
         expected = {}
         for sid, d in t["schedule"].items():
             expected.setdefault(d, titles.get(sid, ""))
+        # The job each day's riding did (punch, hold, long...), for its mark on the strip (polish audit 06).
+        job_of = {rid: s["job"] for s in week["sessions"] if s.get("job")
+                  for rid in ((s.get("counted") or {}).get("rides") or [])}
+        day_job: dict = {}
+        for r in week.get("rides", []):
+            if job_of.get(r.get("ride_id")):
+                day_job.setdefault(r["date"], job_of[r["ride_id"]])
         days = []
         for k in range(7):
             d = (ws + timedelta(days=k)).isoformat()
             state = "rode" if d in rode else "session" if d in expected else "rest"
             days.append({"date": d, "state": state, "title": rode.get(d) or expected.get(d),
+                         "job": day_job.get(d) if state == "rode" else None,
                          "today": d == c["today"].isoformat()})
         return {"date": c["today"].isoformat(), "week": week["index"], "weeks": len(view["weeks"]),
                 "days": days, "done": week["done"], "total": week["total"],

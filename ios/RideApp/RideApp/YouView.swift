@@ -36,8 +36,6 @@ struct YouView: View {
                     if model.collection != nil || model.you != nil {
                         RiderCardSection()
                     }
-                    // Every ride's card, folded until you open it (moved here from Efforts, 27 Nov 2026).
-                    if !model.rides.isEmpty { YouCollection() }
                     if let headline = model.you?.headline {
                         SectionTitle("Your four numbers")
                         HeadlineCard(headline: headline)
@@ -47,6 +45,9 @@ struct YouView: View {
                     } else if let recovery = model.recovery, recovery.hasAnything {
                         RecoverySection(recovery: recovery)
                     }
+                    // The trophy shelf (polish audit 09, 4 Dec 2026): your ride cards, fanned, then badges, bests and
+                    // tallies. Who you are and how you're doing come first; what you've collected after.
+                    if !model.rides.isEmpty { YouCollection().padding(.top, 14) }
                     if let c = model.collection, !c.badges.isEmpty {
                         SectionTitle("Badges")
                         Text("\(c.rider.badgesEarned) of \(c.rider.badgesTotal) earned: your latest, then the closest.")
@@ -132,18 +133,23 @@ struct YouCollection: View {
                         .foregroundStyle(Theme.cobalt).frame(maxWidth: .infinity, minHeight: 44)
                 }
             } else {
+                // Folded: the latest three cards fanned out, so the collection shows itself (polish audit 09).
                 Button { withAnimation(.snappy) { open = true } } label: {
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(alignment: .firstTextBaseline) {
                             Text("Your collection").font(Theme.heading(28)).foregroundStyle(Theme.ink)
-                            MonoLabel(line)
+                            Spacer(minLength: 8)
+                            Text("Open").font(Theme.text(14, .medium)).foregroundStyle(Theme.cobalt)
+                            Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.cobalt)
                         }
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.down").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.cobalt)
+                        MonoLabel(line)
+                        CardFan(rides: Array(efforts.prefix(3)), cards: cardsById)
+                            .padding(.top, 10)
                     }
                     .padding(16).frame(maxWidth: .infinity, alignment: .leading).surfaceCard(radius: 22)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Your collection, \(line). Opens every card.")
             }
         }
         .confirmationDialog("Delete this ride?", isPresented: Binding(get: { deleting != nil },
@@ -158,11 +164,51 @@ struct YouCollection: View {
         }
     }
 
+    private var cardsById: [String: CollectionSummary.BinderCard] {
+        Dictionary((model.collection?.binder ?? []).flatMap(\.cards).map { ($0.rideId, $0) }, uniquingKeysWith: { a, _ in a })
+    }
+
     private var line: String {
         let cal = Calendar.current
         let month = efforts.filter { cal.isDate($0.date, equalTo: .now, toGranularity: .month) }.count
         let n = efforts.count
         return "\(n) card\(n == 1 ? "" : "s")" + (month > 0 ? " · \(month) this month" : "")
+    }
+}
+
+/// Three ride cards fanned like a hand of cards, the newest in front; they deal out from a stack the first time
+/// they're seen.
+private struct CardFan: View {
+    let rides: [RideSummary]
+    let cards: [String: CollectionSummary.BinderCard]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var dealt = false
+
+    var body: some View {
+        // Back to front: the oldest of the three on the left, then the right, the newest in the middle on top.
+        let order: [(Int, CGFloat, CGFloat)] = [(2, -1, -8), (1, 1, 8), (0, 0, 0)]
+        GeometryReader { geo in
+            let w = min(118, geo.size.width / 3)
+            ZStack {
+                ForEach(order, id: \.0) { i, side, angle in
+                    if rides.indices.contains(i) {
+                        let r = rides[i]
+                        MiniCard(card: cards[r.rideId] ?? EffortCollection.placeholder(r), hours: r.summary.movingH)
+                            .frame(width: w)
+                            .shadow(color: Theme.ink.opacity(0.16), radius: 6, y: 3)
+                            .rotationEffect(.degrees(dealt ? angle : 0), anchor: .bottom)
+                            .offset(x: dealt ? side * w * 0.82 : 0, y: dealt && side != 0 ? 6 : 0)
+                            .animation(reduceMotion ? nil : .spring(response: 0.55, dampingFraction: 0.72)
+                                .delay(0.2 + Double(2 - i) * 0.08), value: dealt)
+                    }
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .frame(height: 196)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onFirstSeen { dealt = true }
     }
 }
 
@@ -277,9 +323,6 @@ private struct MetricRow: View {
                                 .background(Theme.cobaltSoft, in: Capsule())
                         }
                     }
-                    if let target = metric.target {
-                        Text("target \(value(target)) \(metric.unit)").font(Theme.mono(11)).foregroundStyle(Theme.cobaltSoft)
-                    }
                 }
                 Spacer(minLength: 8)
                 if let cur = metric.current {
@@ -294,9 +337,10 @@ private struct MetricRow: View {
                 }
             }
             if let p = metric.progress {
-                ProgressTrack(progress: shown ? p : 0)
-                    .frame(height: 8)
-                    .animation(count, value: shown)
+                // Start, now and aim on one track (polish audit 01).
+                GoalTrack(progress: p, reached: p >= 1, start: metric.baseline, current: metric.current,
+                          target: metric.target, decimals: metric.decimals, unit: metric.unit,
+                          dark: true, on: shown, fill: count)
             }
             if let pending = metric.pending {
                 Text(pending).font(Theme.text(12)).foregroundStyle(Theme.panelLabel)
@@ -314,10 +358,6 @@ private struct MetricRow: View {
                         Text(detail).font(Theme.text(12)).foregroundStyle(Theme.panelLabel)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    if let base = metric.baseline, metric.target != nil {
-                        Text("Started at \(value(base)) \(metric.unit) when this target was set.")
-                            .font(Theme.text(12)).foregroundStyle(Theme.panelLabel)
-                    }
                     Text(metric.action).font(Theme.text(13)).foregroundStyle(Theme.cobaltSoft)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -331,22 +371,6 @@ private struct MetricRow: View {
     private func value(_ v: Double) -> String { Format.number(v, decimals: v.rounded() == v ? 0 : metric.decimals) }
 }
 
-/// From where the goal started to its target: filled to where you are now.
-private struct ProgressTrack: View {
-    let progress: Double
-
-    var body: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Theme.panelLine)
-                Capsule().fill(progress >= 1 ? Theme.sand : Theme.cobaltSoft)
-                    .frame(width: max(8, geo.size.width * min(1, progress)))
-            }
-        }
-        .accessibilityLabel("\(Int((progress * 100).rounded()))% of the way to target")
-    }
-}
-
 /// A number that counts up when it changes (animate the value with withAnimation).
 struct CountingText: View, Animatable {
     var value: Double
@@ -358,8 +382,16 @@ struct CountingText: View, Animatable {
         set { value = newValue }
     }
 
+    /// The hero font's size, to write thousands with a small dotted comma (4,066 rather than 4066). Doto's own
+    /// comma is a full cell wide, so it's drawn smaller (polish audit 04, 4 Dec 2026).
+    var grouped: CGFloat? = nil
+
     var body: some View {
-        Text(format?(value) ?? Format.hero(value, decimals: decimals)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+        if let size = grouped, format == nil {
+            Format.heroGrouped(value, decimals: decimals, size: size).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+        } else {
+            Text(format?(value) ?? Format.hero(value, decimals: decimals)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+        }
     }
 }
 
@@ -376,7 +408,7 @@ private struct AllTimeHero: View {
         VStack(alignment: .leading, spacing: 8) {
             MonoLabel("All time", color: Theme.cobaltSoft)
             HStack(alignment: .lastTextBaseline, spacing: 8) {
-                CountingText(value: shown ? tally.km : 0).font(Theme.hero(64)).lineLimit(1).minimumScaleFactor(0.6)
+                CountingText(value: shown ? tally.km : 0, grouped: 64).font(Theme.hero(64)).lineLimit(1).minimumScaleFactor(0.6)
                 Text("km").font(Theme.text(16)).foregroundStyle(Theme.cobaltSoft)
                 if let indoor = tally.indoor, indoor.km >= 0.5 {
                     Spacer(minLength: 8)
@@ -441,7 +473,7 @@ private struct TotalsPanel: View {
         VStack(alignment: .leading, spacing: 2) {
             MonoLabel(label, color: Theme.panelLabel)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                CountingText(value: shown ? value : 0).font(Theme.hero(34))
+                CountingText(value: shown ? value : 0, grouped: 34).font(Theme.hero(34))
                 if let unit { Text(unit).font(Theme.text(14, .medium)) }
             }
             // The level, and the dots and distance to the next (30 Nov 2026): stacked, the panel is narrow.

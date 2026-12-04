@@ -187,37 +187,19 @@ struct ProfilesPanel: View {
                 }
                 .buttonStyle(.plain).foregroundStyle(Theme.cobalt)
             }
-            chips
+            // The lines under the big chart are its switcher: no chips saying the same (polish audit 05), and no
+            // "Elevation: no elevation" on a trainer ride (10).
             bigNumber(info)
             chart(info)
             strip
             sparks
-            Text("Drag across the charts: the dot on the card's map follows you.")
+            Text(profile.lat.contains { $0 != nil }
+                 ? "Drag across the charts: the dot on the card's map follows you. Tap a line to make it the big one."
+                 : "Drag across the charts to scrub. Tap a line to make it the big one.")
                 .font(Theme.text(12.5)).foregroundStyle(Theme.inkMuted)
         }
         .padding(16).frame(maxWidth: .infinity, alignment: .leading).surfaceCard()
         .onDisappear { replaying?.cancel() }
-    }
-
-    private var chips: some View {
-        FlowLayout(spacing: 6) {
-            ForEach(ProfileChannel.all, id: \.key) { c in
-                let has = profile.has(c.key)
-                Button { if has { withAnimation(.snappy) { scrub.focus = c.key } } } label: {
-                    HStack(spacing: 6) {
-                        Circle().fill(has ? c.color : Theme.line).frame(width: 8, height: 8)
-                        Text(has ? c.label : "\(c.label): \(c.none)")
-                    }
-                    .font(Theme.text(13, .medium))
-                    .foregroundStyle(c.key == focus ? Theme.surface : has ? Theme.ink : Theme.label)
-                    .padding(.horizontal, 12).frame(minHeight: 36)
-                    .background(c.key == focus ? Theme.ink : Theme.surface, in: Capsule())
-                    .overlay(Capsule().stroke(c.key == focus ? Theme.ink : Theme.line,
-                                              style: StrokeStyle(lineWidth: 1, dash: has ? [] : [3, 3])))
-                }
-                .buttonStyle(.plain).disabled(!has)
-            }
-        }
     }
 
     private func bigNumber(_ info: ProfileChannel.Info) -> some View {
@@ -397,6 +379,7 @@ struct ProfilesPanel: View {
         .padding(.top, 6)
         .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
         .simultaneousGesture(drag)
+        .sensoryFeedback(.selection, trigger: scrub.focus)      // a click as a line becomes the big one
     }
 
     private func sparkValue(_ c: ProfileChannel.Info) -> String {

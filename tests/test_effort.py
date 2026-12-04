@@ -47,7 +47,9 @@ def test_short_trainer_sessions_before_the_real_one_are_false_starts():
 
 
 def test_phases_of_a_workout_then_own_riding():
-    p = effort.phases(session())
+    r = session()
+    r.totals["ascent_m"] = 140          # the ride game reported its climbing
+    p = effort.phases(r)
     kinds = [f["kind"] for f in p["phases"]]
     assert kinds[0] == "warm_up" and "structured" in kinds and kinds[-1] == "cool_down"
     work = next(f for f in p["phases"] if f["kind"] == "structured")
@@ -61,6 +63,10 @@ def test_phases_of_a_workout_then_own_riding():
     text = " ".join(p["lines"])
     assert "structured workout" in text and "5 work blocks" in text and "own riding" in text
     assert "likely the climbs" in text and "power held" in text
+    # A trainer ride with no game climbing (a KICKR in ERG): the pushes aren't called climbs (4 Dec 2026).
+    flat = session()
+    flat.totals.pop("ascent_m", None)
+    assert "likely the climbs" not in " ".join(effort.phases(flat)["lines"])
 
 
 def test_heart_rate_only_ride_has_no_structured_blocks():

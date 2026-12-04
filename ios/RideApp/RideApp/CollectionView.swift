@@ -31,6 +31,7 @@ struct EffortHero: View {
     @StateObject private var cards = CardStore()
     @State private var page = 0
     @State private var bounce = 0
+    @Namespace private var zoom
 
     private var ride: RideSummary { rides[min(page, rides.count - 1)] }
 
@@ -93,14 +94,15 @@ struct EffortHero: View {
     }
 
     private func card(_ r: RideSummary) -> some View {
-        NavigationLink { RideDetailView(ride: r) } label: {
+        NavigationLink { RideDetailView(ride: r).zoomDestination(r.rideId, in: zoom) } label: {
             // Keyed to the ride: when a new ride takes the spot, its card is drawn (not the old one's loader kept).
             RideCard(renderer: cards.renderer(r.rideId), rideId: r.rideId, entrance: isNew)
                 .id(r.rideId)
                 .allowsHitTesting(false)   // the web page would take the tap
                 .contentShape(Rectangle())
+                .zoomSource(r.rideId, in: zoom)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CardPress())
         .accessibilityLabel("Card for the ride on \(r.date.formatted(date: .abbreviated, time: .shortened)). Opens the ride.")
     }
 
@@ -119,7 +121,10 @@ struct EffortHero: View {
 /// count up the first time you see it, and count on when a new ride adds to them.
 struct MonthStrip: View {
     let month: MonthTotal
+    /// Every effort (one per session): the month's open into a dot calendar (polish audit 15, 4 Dec 2026).
+    var efforts: [RideSummary] = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var open = false
     /// The numbers as shown: zero until first seen, then counted to the month's. Animated only in their own
     /// transactions, so the strip moving down the page (a new card above it) doesn't drag them along.
     @State private var shown: [Double] = [0, 0, 0]
@@ -130,21 +135,40 @@ struct MonthStrip: View {
     }
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 14) {
-            MonoLabel(month.title, color: Theme.cobaltSoft)
-            Spacer(minLength: 4)
-            if month.km < 0.5 {
-                stat(0, "indoors") { Format.duration(hours: $0) }
-            } else {
-                stat(0, "km")
-                stat(1, "m")
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.spring(response: 0.42, dampingFraction: 0.84)) { open.toggle() }
+            } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 14) {
+                    MonoLabel(month.title, color: Theme.cobaltSoft)
+                    Spacer(minLength: 4)
+                    if month.km < 0.5 {
+                        stat(0, "indoors") { Format.duration(hours: $0) }
+                    } else {
+                        stat(0, "km")
+                        stat(1, "m")
+                    }
+                    stat(2, month.rides == 1 ? "effort" : "efforts")
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.cobaltSoft)
+                        .rotationEffect(.degrees(open ? 180 : 0))
+                }
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                .contentShape(Rectangle())
             }
-            stat(2, month.rides == 1 ? "effort" : "efforts")
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityHint(open ? "Folds the month's calendar" : "Opens the month's calendar")
+            .sensoryFeedback(.selection, trigger: open)
+            if open, !efforts.isEmpty {
+                MonthDots(efforts: efforts)
+                    .padding(.horizontal, 16).padding(.bottom, 14)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
         }
         .foregroundStyle(.white)
-        .padding(.horizontal, 16).padding(.vertical, 12)
         .background(Theme.cobalt, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .accessibilityElement(children: .combine)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .onFirstSeen { seen = true; count(after: 0.1, duration: 1.2) }
         .onChange(of: values) { _, _ in if seen { count(after: 0.5, duration: 1.4) } }   // a new ride counts on
     }
@@ -169,6 +193,110 @@ struct MonthStrip: View {
     }
 }
 
+/// The month as dots, a week to a row: a full dot a ride outdoors, a ring a ride indoors, a speck a day off,
+/// today circled. Tap a day you rode to open its ride.
+struct MonthDots: View {
+    let efforts: [RideSummary]
+    @State private var lit = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private struct Day: Identifiable {
+        let n: Int
+        var id: String { "day\(n)" }
+        let date: Date?
+        let ride: RideSummary?
+    }
+
+    private var days: [Day] {
+        let cal = Calendar.current
+        guard let latest = efforts.map(\.date).max(),
+              let interval = cal.dateInterval(of: .month, for: latest),
+              let count = cal.range(of: .day, in: .month, for: latest)?.count else { return [] }
+        let first = interval.start
+        let lead = (cal.component(.weekday, from: first) - cal.firstWeekday + 7) % 7
+        var out = (0..<lead).map { Day(n: -1 - $0, date: nil, ride: nil) }
+        for d in 0..<count {
+            let date = cal.date(byAdding: .day, value: d, to: first)!
+            // The longest ride of the day stands for it.
+            let ride = efforts.filter { cal.isDate($0.date, inSameDayAs: date) }
+                .max { $0.summary.movingH < $1.summary.movingH }
+            out.append(Day(n: d, date: date, ride: ride))
+        }
+        return out
+    }
+
+    private var weekdays: [String] {
+        let cal = Calendar.current
+        let s = cal.veryShortStandaloneWeekdaySymbols
+        return (0..<7).map { s[(cal.firstWeekday - 1 + $0) % 7] }
+    }
+
+    var body: some View {
+        let cols = Array(repeating: GridItem(.flexible(), spacing: 4), count: 7)
+        VStack(spacing: 8) {
+            LazyVGrid(columns: cols, spacing: 6) {
+                // The days' ids are strings, kept apart from these (0-6), or the grid drops the first week.
+                ForEach(Array(weekdays.enumerated()), id: \.offset) { _, w in
+                    Text(w).font(Theme.mono(10)).foregroundStyle(Theme.cobaltSoft)
+                }
+                ForEach(Array(days.enumerated()), id: \.element.id) { i, day in
+                    cell(day)
+                        .scaleEffect(lit || reduceMotion ? 1 : 0.2)
+                        .opacity(lit || reduceMotion ? 1 : 0)
+                        .animation(.spring(response: 0.35, dampingFraction: 0.7).delay(Double(i) * 0.012), value: lit)
+                }
+            }
+            HStack(spacing: 14) {
+                key(AnyView(Circle().fill(.white).frame(width: 9, height: 9)), "Outdoors")
+                key(AnyView(Circle().stroke(.white, lineWidth: 1.6).frame(width: 9, height: 9)), "Indoors")
+                Spacer()
+                Text("Tap a day to open it").font(Theme.mono(10)).foregroundStyle(Theme.cobaltSoft)
+            }
+            .padding(.top, 4)
+        }
+        .padding(.top, 2)
+        .onAppear { lit = true }
+    }
+
+    @ViewBuilder private func cell(_ day: Day) -> some View {
+        let today = day.date.map { Calendar.current.isDateInToday($0) } ?? false
+        ZStack {
+            if today { Circle().stroke(Theme.stripes[3], lineWidth: 1.5).frame(width: 28, height: 28) }
+            if let ride = day.ride {
+                NavigationLink { RideDetailView(ride: ride) } label: {
+                    ZStack {
+                        if ride.summary.indoor {
+                            Circle().stroke(.white, lineWidth: 2.2).frame(width: 20, height: 20)
+                        } else {
+                            Circle().fill(.white).frame(width: 22, height: 22)
+                        }
+                    }
+                    .frame(width: 32, height: 30).contentShape(Rectangle())
+                }
+                .buttonStyle(CardPress())
+                .accessibilityLabel(dayLabel(day, ride))
+            } else if day.date != nil {
+                Circle().fill(Theme.cobaltSoft.opacity(0.55)).frame(width: 5, height: 5)
+                    .accessibilityHidden(true)
+            }
+        }
+        .frame(height: 30)
+    }
+
+    private func dayLabel(_ day: Day, _ ride: RideSummary) -> String {
+        let when = day.date?.formatted(.dateTime.weekday(.wide).day().month(.wide)) ?? ""
+        let what = ride.summary.indoor ? "indoors" : "\(Format.number(ride.summary.km, decimals: 0)) km"
+        return "\(when), \(what)"
+    }
+
+    private func key(_ mark: AnyView, _ word: String) -> some View {
+        HStack(spacing: 5) {
+            mark
+            Text(word.uppercased()).font(Theme.mono(10)).foregroundStyle(Theme.cobaltSoft)
+        }
+    }
+}
+
 /// Every effort, newest first: this year's months, then one row per earlier year. The latest is open;
 /// tap any other to open it. Cards (the binder) or a list with dates and numbers.
 struct EffortCollection: View {
@@ -178,6 +306,7 @@ struct EffortCollection: View {
     let showingHidden: Bool
     let folded: (RideSummary) -> (falseStarts: Int, parts: Int)
     let delete: (RideSummary) -> Void
+    @Namespace private var zoom
     @AppStorage("efforts.asList") private var asList = false
     /// Groups opened or closed by hand (flipped from their default: only the latest is open).
     @State private var flipped: Set<String> = []
@@ -310,10 +439,11 @@ struct EffortCollection: View {
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
             ForEach(slots) { slot in
                 if let ride = slot.ride {
-                    NavigationLink { RideDetailView(ride: ride) } label: {
+                    NavigationLink { RideDetailView(ride: ride).zoomDestination(ride.rideId, in: zoom) } label: {
                         MiniCard(card: slot.card ?? Self.placeholder(ride), hours: ride.summary.movingH)
+                            .zoomSource(ride.rideId, in: zoom)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(CardPress())
                     .contextMenu { Button("Delete ride", systemImage: "trash", role: .destructive) { delete(ride) } }
                 } else {
                     GapSlot(week: String(slot.id.dropFirst(4)))

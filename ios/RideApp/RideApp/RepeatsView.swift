@@ -29,8 +29,19 @@ private struct HomeLoopCard: View {
                 if let best = route.best?.kmh { stat(Format.number(best, decimals: 1), "km/h best") }
                 if let last = route.last?.kmh { stat(Format.number(last, decimals: 1), "km/h last") }
             }
-            Sparkline(values: route.laps.compactMap(\.kmh), higherIsBetter: true).revealOnFirstSeen(duration: 1.0)
+            let speeds = route.laps.compactMap(\.kmh)
+            Sparkline(values: speeds, higherIsBetter: true).revealOnFirstSeen(duration: 1.0)
                 .frame(height: 44)
+            // The line's ends, labelled (polish audit 07): where you began and where you are.
+            if let first = speeds.first, let last = speeds.last, speeds.count > 1 {
+                HStack {
+                    Text("FIRST LAP \(Format.number(first, decimals: 1))")
+                    Spacer()
+                    Text("LATEST \(Format.number(last, decimals: 1)) KM/H")
+                }
+                .font(Theme.mono(10)).tracking(0.8).foregroundStyle(Theme.label)
+                .accessibilityHidden(true)
+            }
         }
         .padding(16)
         .surfaceCard()
