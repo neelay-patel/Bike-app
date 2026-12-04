@@ -157,10 +157,48 @@ struct MomentsRow: View {
 
 // MARK: - Profiles
 
+/// Where the profiles will be, while they load: the title and a quiet dotted field, so the page doesn't jump.
+struct ProfilesWaiting: View {
+    @State private var glow = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(ProfilesPanel.title).font(Theme.heading(30)).foregroundStyle(Theme.ink)
+            Canvas { ctx, size in
+                let step: CGFloat = 9
+                var y: CGFloat = step / 2
+                while y < size.height {
+                    var x: CGFloat = step / 2
+                    while x < size.width {
+                        ctx.fill(Path(ellipseIn: CGRect(x: x - 1.5, y: y - 1.5, width: 3, height: 3)),
+                                 with: .color(Theme.line))
+                        x += step
+                    }
+                    y += step
+                }
+            }
+            .frame(height: 220)
+            .opacity(glow ? 1 : 0.45)
+            RoundedRectangle(cornerRadius: 4).fill(Theme.line).frame(height: 36).opacity(glow ? 0.8 : 0.4)
+            RoundedRectangle(cornerRadius: 4).fill(Theme.line).frame(height: 36).opacity(glow ? 0.8 : 0.4)
+        }
+        .padding(16).frame(maxWidth: .infinity, alignment: .leading).surfaceCard()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading how the ride unfolded")
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { glow = true }
+        }
+    }
+}
+
 /// The profiles: one big dot-matrix chart (elevation leads outdoors, power indoors) with its number counting
 /// from where your finger is, and the other channels as lines under it; tap one to make it the big one.
 /// On elevation the number is your climbing so far, with a gold line rising to the ride's total.
 struct ProfilesPanel: View {
+    /// Was "Profiles", which says nothing to a rider (4 Dec 2026).
+    static let title = "How it unfolded"
     let profile: RideProfile
     @Binding var scrub: Scrub
     @State private var replaying: Task<Void, Never>?
@@ -178,7 +216,7 @@ struct ProfilesPanel: View {
         let info = ProfileChannel.info(focus)
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Profiles").font(Theme.heading(30)).foregroundStyle(Theme.ink)
+                Text(ProfilesPanel.title).font(Theme.heading(30)).foregroundStyle(Theme.ink)
                 Spacer()
                 Button(action: replay) {
                     Label("Replay", systemImage: "play.fill").font(Theme.text(13, .medium))

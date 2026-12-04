@@ -335,6 +335,9 @@ struct RideDetailView: View {
     @State private var profile: Profile?
     /// The profiles, moments, climbs and reps (27 Nov 2026); without them the effort chart shows as before.
     @State private var rideProfile: RideProfile?
+    /// The profile request has answered (with a profile or without): until then the page holds its place, so
+    /// "What you did" doesn't draw its own charts and then lose them when the profile lands (4 Dec 2026).
+    @State private var profileChecked = false
     @State private var scrub = Scrub()
     @StateObject private var card = CardRenderer()
     @State private var confirmShare = false
@@ -359,22 +362,34 @@ struct RideDetailView: View {
                 if !earned.isEmpty || !passed.isEmpty { BadgesEarned(badges: earned, levels: passed) }
 
                 // Then the scannable layer and the profiles: drag across them and the card's map follows.
-                if let p = rideProfile, p.count > 1 {
-                    if !p.moments.isEmpty { MomentsRow(profile: p, scrub: $scrub) }
-                    ProfilesPanel(profile: p, scrub: $scrub)
-                    if let z = p.zone2 { Zone2RidePanel(zone: z) }
-                    if !p.reps.isEmpty { RepsPanel(profile: p, scrub: $scrub) }
-                    if let prs = p.prs, !prs.isEmpty { PRPanel(rideId: ride.rideId, prs: prs, scrub: $scrub) }
-                    if !p.climbs.isEmpty { ClimbsPanel(profile: p, scrub: $scrub) }
+                if !profileChecked {
+                    ProfilesWaiting()
+                } else if let p = rideProfile, p.count > 1 {
+                    Group {
+                        if !p.moments.isEmpty { MomentsRow(profile: p, scrub: $scrub) }
+                        ProfilesPanel(profile: p, scrub: $scrub)
+                        if let z = p.zone2 { Zone2RidePanel(zone: z) }
+                        if !p.reps.isEmpty { RepsPanel(profile: p, scrub: $scrub) }
+                        if let prs = p.prs, !prs.isEmpty { PRPanel(rideId: ride.rideId, prs: prs, scrub: $scrub) }
+                        if !p.climbs.isEmpty { ClimbsPanel(profile: p, scrub: $scrub) }
+                    }
+                    .transition(.opacity)
                 }
 
-                // The coach's read of the ride: what it counted as, one thing to try; ask about it.
-                CoachsRead(rideId: ride.rideId,
-                           label: ride.date.formatted(.dateTime.weekday(.wide).day().month(.abbreviated)))
+                if profileChecked {
+                    Group {
+                        // The coach's read of the ride: what it counted as, one thing to try; ask about it.
+                        CoachsRead(rideId: ride.rideId,
+                                   label: ride.date.formatted(.dateTime.weekday(.wide).day().month(.abbreviated)))
 
-                // What you did: the session's lines and planned against ridden (its charts when there are no profiles).
-                EffortPanel(rideId: ride.rideId, profile: ride.noDistance ? nil : profile,
-                            outdoor: !ride.noDistance, km: ride.summary.km, charts: rideProfile == nil)
+                        // What you did: the session's lines and planned against ridden (its charts only when
+                        // there's no profile to show them).
+                        EffortPanel(rideId: ride.rideId, profile: ride.noDistance ? nil : profile,
+                                    outdoor: !ride.noDistance, km: ride.summary.km,
+                                    charts: !(rideProfile.map { $0.count > 1 } ?? false))
+                    }
+                    .transition(.opacity)
+                }
 
                 if let notes = ride.notes, !notes.isEmpty {
                     NoteList(notes: notes)
@@ -452,9 +467,13 @@ struct RideDetailView: View {
             }
         }
         .task {
-            rideProfile = try? await APIClient().rideProfile(ride.rideId)
-            if rideProfile == nil, profile == nil, let trace = try? await APIClient().trace(ride.rideId) {
+            let loaded = try? await APIClient().rideProfile(ride.rideId)
+            if loaded == nil, profile == nil, let trace = try? await APIClient().trace(ride.rideId) {
                 profile = Profile(trace: trace, km: ride.summary.km)
+            }
+            withAnimation(.easeOut(duration: 0.35)) {
+                rideProfile = loaded
+                profileChecked = true
             }
         }
         .onChange(of: scrub.idx) { _, i in moveDot(i) }
