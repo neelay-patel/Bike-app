@@ -7,7 +7,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
 WORKDIR /app
 
 # The server's needs only (osmium builds the map, which happens on the Mac; pytest stays on the Mac).
-RUN pip install "fastapi>=0.115" "uvicorn>=0.30" "httpx>=0.27" "anthropic>=2.12" "cryptography>=43"
+# Exact versions (requirements-host.txt): an unpinned rebuild once pulled a FastAPI that crashed every request.
+COPY requirements-host.txt ./
+RUN pip install --no-cache-dir -r requirements-host.txt
 
 COPY rideengine ./rideengine
 COPY backend ./backend

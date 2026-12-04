@@ -8,6 +8,10 @@ and serves with no access log since the calendar feed's secret is in its address
 phone signs in with its existing dev token (moved with the database) until Sign in with Apple; the Mac's server is
 retired and its `data/` is a backup. Still to do from below: Sign in with Apple, delete account, object storage and
 Litestream (when there are other riders), a domain, Garmin Starter tier, privacy policy, TestFlight.
+**Packages are pinned** (`requirements-host.txt`, 4 Dec 2026): an unpinned rebuild pulled a FastAPI whose telemetry
+crashed every request, and the server was down ~12 minutes (v40-v41) until rolled back to v39's image
+(`fly releases --image`, then `fly deploy --image <it>`). After every deploy, check
+`curl https://kova-backend.fly.dev/health` answers 200; bump the pins on purpose, tested locally first.
 The rest of this was the plan. The goal: put the app on TestFlight so other riders can use it, and stop
 depending on the Mac. Today the backend runs in a terminal on Neelay's Mac mini, and the phone reaches it only on the
 home Wi-Fi (`http://Neelays-Mac-mini.local:8000`), so rides recorded away from home arrive only once he's back. A
