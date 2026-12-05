@@ -129,6 +129,18 @@ warn at 80%, and only as a line in the chat. Build:
   Rohv's own until the 1st, rather than looking like the AI just went quiet.
 - **Later, perhaps:** a total cap across all riders, and a way to raise one rider's allowance.
 
+**An audio coach buddy while you ride** (backlog, Neelay 5 Dec 2026). A voice in your ear during the ride, not
+just after it. Builds on what's there: a session's spoken cues with the lock-screen countdown, and the session on
+the Apple Watch. Questions to settle first:
+- **What it says:** the session's steps (today), plus how you're doing against them (in zone 2 or drifting, power
+  on target), a climb coming up on the route, earned encouragement, halfway and home stretch. Few words, well timed;
+  never chatty.
+- **Live numbers:** heart rate and power live on the Watch during its workout; the phone can't read the Edge live.
+  So the buddy runs where the Watch workout is, or the phone reads the Watch's live data.
+- **Whose words:** the engine decides what and when; lines written ahead (by the AI coach, from the plan and recent
+  rides) keep it personal without a live AI call mid-ride (signal, cost, delay).
+- **Outdoors and in:** safety first on the road (short, rare, easy to mute); indoors it can say more.
+
 ## Next steps in detail (21 Nov 2026)
 1. **Reinstall the app by 30 Nov 2026** (free Personal Team, 7-day profile; renewed 23 Nov). Neelay is considering
    the paid Apple Developer Program (individual): one-year builds, TestFlight, then Sign in with Apple in place of
