@@ -15,19 +15,20 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-HARD = {"surges", "steady", "threshold", "vo2", "over_unders", "sprint", "group", "mixed"}
+HARD = {"surges", "thirty_fifteens", "steady", "threshold", "vo2", "over_unders", "sprint", "group", "mixed"}
 EASY = {"endurance", "long", "easy"}
 FOLD_SHARE = 0.5         # a partly done job with this share or less left is added to a planned ride, not redone
-HOSTS = {"surges", "steady", "threshold", "vo2", "over_unders", "sprint", "long"}   # rides a leftover can join
+HOSTS = {"surges", "thirty_fifteens", "steady", "threshold", "vo2", "over_unders", "sprint", "long"}   # rides a leftover can join
 JOB_WORDS = {"punch": "punch", "top_end": "top-end work", "hold": "steady work", "long": "long riding",
              "easy": "easy riding"}
 STREAK_REST = 3          # after this many riding days in a row, rest if the week allows
 MAX_STREAK = 4           # never more than this many in a row
 # Which open session comes first when several could: the goal's key work, then the rest.
-PRIORITY = ["surges", "steady", "threshold", "vo2", "over_unders", "sprint", "group", "long", "endurance", "easy"]
+PRIORITY = ["surges", "thirty_fifteens", "steady", "threshold", "vo2", "over_unders", "sprint", "group", "long", "endurance", "easy"]
 WEEKDAY = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 # Why each session, tied to getting faster and keeping up (docs/train-words.md: WHY is the goal, in a sentence).
 WHY = {"surges": "When the group speeds up, efforts like these keep you on the wheel.",
+       "thirty_fifteens": "Lots of hard work packed into a short time: it lifts how often you can answer a surge.",
        "steady": "It raises the power you can hold for a whole ride: the base of keeping up.",
        "threshold": "It lifts the most you can hold for an hour.",
        "over_unders": "It teaches you to recover while still working, as you must in a hard group.",
@@ -40,13 +41,14 @@ WHY = {"surges": "When the group speeds up, efforts like these keep you on the w
 # Where to ride it: indoors or out is always the rider's choice (Neelay, 21 Nov 2026); this is advice, never a rule.
 WHERE = {k: "Indoors or out. The trainer makes the efforts easy to hit; outside, pick a quiet road or a steady "
             "climb, and without a power meter ride it by feel." for k in
-         ("surges", "steady", "threshold", "over_unders", "vo2", "sprint")}
+         ("surges", "thirty_fifteens", "steady", "threshold", "over_unders", "vo2", "sprint")}
 WHERE |= {"group": "A club ride outside, or a Zwift group ride.",
           "endurance": "Indoors or out. Outside is the better place for easy hours when the weather allows.",
           "long": "Indoors or out. Outside is the better place for long hours when the weather allows.",
           "easy": "Indoors or out: whichever is easiest today."}
 # How each session should feel (docs/train-words.md, the glossary): feel words first; watts are added by the caller.
 FEEL = {"surges": "Hard parts 8–9 out of 10, too hard to talk; everything else easy.",
+        "thirty_fifteens": "Each 30 s 8–9 out of 10; the 15 s just spinning. The last few of each series are the work.",
         "steady": "7 out of 10: comfortably hard, short sentences only.",
         "threshold": "8 out of 10: hard but steady, a few words at a time.",
         "over_unders": "The overs hard, the unders just below: no real rest until the set ends.",
@@ -71,6 +73,9 @@ MAIN = {
                "The easy minutes between: keep pedalling lightly. They're short on purpose, like a group that "
                "doesn't wait.",
                "The 30-second efforts: the same, shorter. Keep the 30 seconds off moving, never stopped."],
+    "thirty_fifteens": ["Each 30 s: up to the target fast, seated, and hold it. Each 15 s: soft pedalling, never "
+                        "stopped. Start the series at the low end of the target; the last few should be hard to hold.",
+                        "Between series, 3 easy minutes: spin and breathe."],
     "steady": ["Settle into the target in the first minute and hold it: steady, not rising. Seated and smooth.",
                "Heart rate creeping up late in a block at the same effort is normal. If it passes the top of "
                "its range, ease off a little."],
@@ -95,7 +100,8 @@ MAIN = {
 }
 COOL = "Spin easy until your breathing settles. A good time to drink."
 CUT_SHORT = {k: "If you can't reach the target in the last efforts, stop the set there: how well you do them "
-                "matters more than how many." for k in ("surges", "threshold", "over_unders", "vo2", "sprint")}
+                "matters more than how many." for k in ("surges", "thirty_fifteens", "threshold", "over_unders",
+                                                        "vo2", "sprint")}
 
 
 def guide(session: dict) -> dict:

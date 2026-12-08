@@ -22,7 +22,8 @@ Repeated short efforts with incomplete recovery train the ability to reproduce h
 ### `punch-repeat`
 "Repeating hard minutes raises how much you can give above your limit, and how fast you bounce back."
 Short intervals above threshold improve high-intensity capacity and power at the top of the range in trained
-cyclists. **Moderate.**
+cyclists. **Moderate.** The 30/15s workout (7 Dec 2026, `plan.workout("thirty_fifteens")`) is this study's protocol:
+series of 13 × 30 s hard / 15 s easy, 3 min easy between, up to 3 series; the plan starts at 2 × 10.
 - Rønnestad BR, Hansen J, Vegge G, Tønnessen E, Slettaløkken G (2015). Short intervals induce superior training
   adaptations compared with long intervals in cyclists: an effort-matched approach. *Scandinavian Journal of
   Medicine & Science in Sports* 25(2): 143–151.

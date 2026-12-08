@@ -95,6 +95,19 @@ def workout(kind: str, level: float, minutes: int, indoor: bool) -> dict:
                         step("Easy", 5, "Z2"),
                         rep_set(n, step("Hard", 0.5, "Z6"), step("Recover", 0.5, "Z2"), f"{n} × 30 s on / 30 s off"),
                         _cool()]}
+    elif kind == "thirty_fifteens":
+        # Rønnestad's short intervals (docs/training-science.md, punch-repeat): 30 s hard, 15 s easy, in series of
+        # up to 13, 3 min easy between series. Ridden at 121-150% of what you could hold for an hour, which the
+        # engine reads as punch (rideengine/analysis/train.py: hard efforts of 30 s to 2 min); much easier and they
+        # read as threshold work instead (7 Dec 2026).
+        series, reps = (2, _lerp(10, 13, level * 2)) if level < 0.5 else (3, _lerp(10, 13, (level - 0.5) * 2))
+        w |= {"title": "30/15s", "purpose": "Short hard bursts with even shorter rests: lots of hard work in "
+                                            "little time, like a group that won't let up.",
+              "steps": [_warm(12), {"set": f"{series} × ({reps} × 30 s hard / 15 s easy), 3 min easy between",
+                                    "repeat": series,
+                                    "steps": [rep_set(reps, step("Hard", 0.5, "Z6"), step("Easy", 0.25, "Z1"),
+                                                      f"{reps} × 30/15"),
+                                              step("Recover", 3, "Z1")]}, _cool()]}
     elif kind == "steady":
         n, each = (2, _lerp(10, 15, level)) if level < 0.5 else (3, _lerp(12, 15, level))
         w |= {"title": "Sweet spot", "purpose": "Raise the power you can hold for the whole ride.",
@@ -224,7 +237,7 @@ SHARE = {"group": 0.32, "long": 0.36}  # the long session's share of the week's 
 
 # The job each workout does (docs/train-method.md): a week is a set of jobs, a workout one good way to do one.
 # A group ride answers surges at the group's pace: punch (docs/train-method.md, the jobs table).
-JOB_OF = {"surges": "punch", "sprint": "punch", "vo2": "top_end", "steady": "hold", "threshold": "hold",
+JOB_OF = {"surges": "punch", "sprint": "punch", "thirty_fifteens": "punch", "vo2": "top_end", "steady": "hold", "threshold": "hold",
           "over_unders": "hold", "long": "long", "group": "punch", "endurance": "easy", "easy": "easy",
           "strength": "strength"}
 _JOB_ZONE = {"Z6": "punch", "Z7": "punch", "Z5": "top_end", "SS": "hold", "Z4": "hold"}
@@ -315,7 +328,7 @@ def shape(session: dict, watts: list | None = None) -> str | None:
 GROW_STEP = 0.25                 # one step of `level` (surges: 5 -> 6 reps; sweet spot 2 x 10 -> 2 x 11 min)
 GROW_CAP = {"base": 0.5, "build": 1.0, "sharpen": 1.0}   # phases where sessions grow, and how far
 GROW_FLOOR = {"sharpen": 0.5}
-GROWS = ("surges", "sprint", "vo2", "steady", "threshold", "over_unders")
+GROWS = ("surges", "sprint", "vo2", "steady", "threshold", "over_unders", "thirty_fifteens")
 
 
 def grow_score(score: int, outcome: str) -> int:

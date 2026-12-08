@@ -54,7 +54,7 @@ LEARN = {
                        "bike."),
     ],
 }
-KIND_JOB = {"surges": "punch", "sprint": "punch", "group": "punch", "vo2": "top_end", "steady": "hold",
+KIND_JOB = {"surges": "punch", "thirty_fifteens": "punch", "sprint": "punch", "group": "punch", "vo2": "top_end", "steady": "hold",
             "threshold": "hold", "over_unders": "hold", "long": "long", "endurance": "easy", "easy": "easy"}
 
 

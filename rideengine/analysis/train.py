@@ -43,7 +43,7 @@ TITLES = {"surges": "Surges", "steady": "Sweet spot", "threshold": "Threshold", 
 
 # How well a ride of one kind (rows) does the job of a planned session (columns). Same kind: 1.0.
 COMPAT = {
-    "surges": {"group": 0.7, "vo2": 0.6, "over_unders": 0.6, "sprint": 0.5},
+    "surges": {"thirty_fifteens": 0.9, "group": 0.7, "vo2": 0.6, "over_unders": 0.6, "sprint": 0.5},
     "steady": {"threshold": 0.8, "endurance": 0.6, "group": 0.5, "long": 0.5},
     "threshold": {"steady": 0.85, "over_unders": 0.7, "group": 0.6},
     "vo2": {"surges": 0.7, "threshold": 0.5, "group": 0.5, "over_unders": 0.6},
@@ -146,9 +146,22 @@ def _efforts(p30: list, ftp: float) -> list[dict]:
 
 
 def say_sets(xs: list[dict]) -> str:
-    """'5 × 1 min at about 219 W and 5 × 30 s at about 255 W'."""
-    parts = [f"{x['repeat']} × {say_length(x['seconds'])} at about {x['power']} W" for x in xs]
-    return parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
+    """'5 × 1 min at about 219 W and 5 × 30 s at about 255 W'. Sets alike in a row (30/15s in series) are said once:
+    '3 sets of 13 × 30 s at about 250 W' (7 Dec 2026)."""
+    runs: list[list[dict]] = []
+    for x in xs:
+        last = runs[-1][-1] if runs else None
+        if last and (last["repeat"], last["seconds"]) == (x["repeat"], x["seconds"]) and \
+                abs(last["power"] - x["power"]) <= 0.1 * last["power"]:
+            runs[-1].append(x)
+        else:
+            runs.append([x])
+    parts = []
+    for r in runs:
+        w = round(sum(x["power"] for x in r) / len(r))
+        one = f"{r[0]['repeat']} × {say_length(r[0]['seconds'])} at about {w} W"
+        parts.append(one if len(r) == 1 else f"{len(r)} sets of {one}")
+    return _and(parts)
 
 
 def _span(seconds: list[int]) -> str:
@@ -361,6 +374,14 @@ def _hard_work(w: dict, ftp: float) -> dict:
         if job:
             out[job]["s"] += sum(r[0] for r in reps)
             out[job]["parts"].append(f"{len(reps)} × {say_length(x['seconds'])}")
+    for job in ("punch", "top_end"):                # sets alike in a row said once: "3 sets of 13 × 30 s"
+        said: list[list] = []
+        for part in out[job]["parts"]:
+            if said and said[-1][0] == part:
+                said[-1][1] += 1
+            else:
+                said.append([part, 1])
+        out[job]["parts"] = [p if n == 1 else f"{n} sets of {p}" for p, n in said]
     loose = {"punch": [], "top_end": []}
     for e in _efforts(w.get("p30") or [], ftp):
         if _in_sets(e["start_s"], sets):
@@ -721,7 +742,13 @@ def against(session: dict, w: dict, indoor: bool = False, feel: str | None = Non
     stored work. {"summary", "lines": [...], "sets": [{"set", "planned", "done", "power", "watts", "target",
     "verdict"}]}, or None when the session has no sets or the ride no power."""
     import math
-    planned = [st for st in session.get("steps") or [] if st.get("repeat")]
+    # A set of sets (30/15s in series, over-unders) is read series by series: each is a set in the ride (7 Dec 2026).
+    planned = []
+    for st in session.get("steps") or []:
+        if st.get("repeat") and st["steps"] and st["steps"][0].get("steps"):
+            planned += [st["steps"][0]] * st["repeat"]
+        elif st.get("repeat"):
+            planned.append(st)
     sets = w.get("sets") or []
     if not planned or w.get("basis") != "power":
         return None
@@ -789,8 +816,7 @@ def against(session: dict, w: dict, indoor: bool = False, feel: str | None = Non
         lines.append(text + ".")
     lines += extra_lines
     # What came after the last set, against the easy riding the plan had there.
-    tail = planned[-1]
-    idx = (session.get("steps") or []).index(tail)
+    idx = max(i for i, st in enumerate(session.get("steps") or []) if st.get("repeat"))
     after_plan = [st for st in (session.get("steps") or [])[idx + 1:] if not st.get("repeat")]
     p30 = w.get("p30") or []
     if last_end is not None and after_plan and p30:

@@ -1,0 +1,175 @@
+"""The coach plans the week, the engine referees (rideengine/analysis/coachplan.py, backend/coach.py). Synthetic: a
+fake Claude, no network, no key, no personal data."""
+import json
+import time
+from datetime import date, timedelta
+from types import SimpleNamespace
+
+from rideengine.analysis import coachplan as cp
+from rideengine.analysis import plan as p
+from rideengine.analysis import train
+from test_backend import env  # noqa: F401  (pytest fixture)
+from test_coach import ride_with_note
+
+MON = date(2026, 12, 7)
+
+
+def sess(kind, day, level=0.0, minutes=60):
+    d = MON + timedelta(days=day)
+    return {"id": f"{d.isoformat()}-{kind}", "date": d.isoformat(), "time": "07:00", "level": level,
+            **p.workout(kind, level, minutes, True)}
+
+
+def ctx(**kw):
+    base = {"phase": "base", "weekly_hours": 4.5, "week_minutes_done": 0,
+            "open": [sess("surges", 1), sess("steady", 3), sess("endurance", 4), sess("group", 5, minutes=85)],
+            "job_ridden_min": {"punch": 9.0, "hold": 28.0}, "longest_min": 120, "easy_week": False, "hold": False,
+            "aim_ref": 159, "estimate_w": 159, "week_start": MON, "today": MON, "rode": set(), "hard_days": set(),
+            "rode_today": False, "rode_today_hard": False}
+    return base | kw
+
+
+def test_the_30_15s_are_punch_the_engine_can_see():
+    w = p.workout("thirty_fifteens", 0.0, 60, True)
+    assert w["title"] == "30/15s" and p.JOB_OF["thirty_fifteens"] == "punch"
+    assert p.job_minutes(w) == {"punch": 10.0}
+    assert p.job_minutes(p.workout("thirty_fifteens", 1.0, 60, True)) == {"punch": 19.5}   # Rønnestad's 3 × 13
+    # Ridden at the target (121-150% of the hour's power) the engine reads them as punch work.
+    import sys
+    sys.path.insert(0, "tests")
+    from test_effort import T0, trainer
+    parts = [(12 * 60, 120, 85, 10)]
+    for _ in range(2):
+        parts += [(30, 270, 100, 8), (15, 100, 85, 8)] * 10 + [(180, 100, 85, 8)]
+    parts += [(10 * 60, 110, 85, 8)]
+    j = train.jobs_done(train.work(trainer(T0, parts)), 200)
+    assert j["jobs"][0]["job"] == "punch" and j["jobs"][0]["have_min"] >= 9
+
+
+def test_the_referee_passes_a_plan_inside_the_limits():
+    plan = {"sessions": [{"id": "2026-12-08-surges", "kind": "thirty_fifteens", "level": 0.0, "minutes": 60,
+                          "why": "Same punch, a new shape."},
+                         {"id": "2026-12-11-endurance", "kind": "long", "level": 0.0, "minutes": 75,
+                          "why": "A little longer."}],
+            "aim_watts": 166}
+    assert cp.check(plan, ctx()) == []
+    assert cp.limits(ctx())["aim_watts"] == [151, 167]
+
+
+def test_the_referee_says_what_a_plan_breaks():
+    def broke(entries, aim=159, **kw):
+        return cp.check({"sessions": entries, "aim_watts": aim}, ctx(**kw))
+    e = {"id": "2026-12-08-surges", "kind": "thirty_fifteens", "level": 1.0, "minutes": 60, "why": "More."}
+    assert "more than the 10.8 min allowed" in broke([e])[0]                  # 19.5 min of punch, from 9
+    assert "more than the 9 min allowed" in broke([{**e, "level": 0.25}], hold=True)[0]   # wrecked: no step up
+    assert broke([{**e, "level": 0.0}], aim=180) == ["aim_watts 180 is outside 151 to 167 W"]
+    assert "not one of this week's open sessions" in broke([{**e, "id": "nope"}])[0]
+    # A third hard session: more than the week has room for, and no rest between them.
+    hard3 = {"id": "2026-12-11-endurance", "kind": "vo2", "level": 0.0, "minutes": 60, "why": "x"}
+    out = broke([hard3])
+    assert any("more hard sessions" in x for x in out)
+    long_ = {"id": "2026-12-11-endurance", "kind": "long", "level": 0.0, "minutes": 200, "why": "Long."}
+    assert "outside 30 to 150 min" in broke([long_])[0]                       # 30 min past the longest lately
+    assert any("the week comes to" in x for x in broke([{**long_, "minutes": 150}], weekly_hours=3.5))
+    assert "no reason given" in broke([{**e, "level": 0.0, "why": " "}])[0]
+    # A group ride stays one (only its minutes may grow), and nothing else becomes one.
+    grp = {"id": "2026-12-12-group", "kind": "thirty_fifteens", "level": 0.0, "minutes": 60, "why": "x"}
+    assert "stays a group ride" in broke([grp])[0]
+    assert broke([{**grp, "kind": "group", "minutes": 100}]) == []
+    assert "stays a group ride" in broke([{**e, "kind": "group", "level": 0.0}])[0]
+
+
+class FakePlanner:
+    """Answers each call with the next reply."""
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.calls = []
+        self.beta = SimpleNamespace(messages=SimpleNamespace(create=self.create))
+
+    def create(self, **kw):
+        self.calls.append(kw)
+        reply = self.replies.pop(0) if len(self.replies) > 1 else self.replies[0]
+        return SimpleNamespace(stop_reason="end_turn", model=kw["model"],
+                               content=[SimpleNamespace(type="text", text=json.dumps(reply))],
+                               usage=SimpleNamespace(input_tokens=6000, output_tokens=900, cache_read_input_tokens=0,
+                                                     cache_creation_input_tokens=0))
+
+
+def _wait_for(be, uid, key, s=5.0):
+    end = time.time() + s
+    while time.time() < end:
+        row = be.db.execute("SELECT output FROM coach_texts WHERE user_id = ? AND key = ?", (uid, key)).fetchone()
+        if row:
+            return json.loads(row[0])
+        time.sleep(0.05)
+    return None
+
+
+def test_the_coach_plans_the_week_and_the_plan_shows_it(env):
+    be, uid, client, _ = env
+    ride_with_note(be, uid, client)
+    view = be.plan_view(uid)                                   # the coach off: the rules' week
+    week = be._this_week(view, be._plan_context(uid)["today"])
+    open_ = [s for s in week["sessions"] if not s.get("off_bike") and s["status"] in ("upcoming", "today")
+             and s["kind"] in ("surges", "endurance", "long", "steady")]
+    assert open_, "the test needs an open session this week"
+    target = open_[0]
+    kind = "thirty_fifteens" if target["kind"] == "surges" else "long" if target["kind"] == "long" else target["kind"]
+    reply = {"sessions": [{"id": target["id"], "kind": kind, "level": 0.0,
+                           "minutes": max(30, round(target["seconds"] / 60) + (10 if kind == "long" else 0)),
+                           "why": "A new shape for the same job keeps it fresh."}],
+             "aim_watts": 0, "week_note": "Same jobs, one new shape."}
+    bad = {**reply, "sessions": [{**reply["sessions"][0], "id": "nope"}]}
+    fake = FakePlanner([bad, reply])                           # the first breaks a limit and goes back once
+    be.coach._client = fake
+    be.coach.set_allowed(uid, True)
+    be.plan_view(uid)
+    ws = week["week_start"]
+    out = _wait_for(be, uid, f"plan:{ws}")
+    assert out and out["ok"] and out["tries"] == 2, out
+    assert "breaks these limits" in fake.calls[1]["messages"][-1]["content"]
+    assert fake.calls[0]["thinking"] == {"type": "adaptive"}
+    assert "thirty_fifteens" in fake.calls[0]["system"][0]["text"]
+    facts = json.loads(fake.calls[0]["messages"][0]["content"].split("\n", 1)[1])
+    flat = json.dumps(facts).lower()
+    for banned in ('"lat":', '"lon":', "hrv", "resting", "bbox", "track"):
+        assert banned not in flat
+    assert facts["limits"]["hard_sessions_max"] >= 1
+    time.sleep(0.2)
+    view = be.plan_view(uid)
+    s = next(x for x in be._this_week(view, be._plan_context(uid)["today"])["sessions"] if x["id"] == target["id"])
+    assert s["by"] == "coach" and s["coach_why"] == "A new shape for the same job keeps it fresh."
+    if kind != target["kind"] or kind == "long":
+        assert s["grew"].startswith(("A step", "Something new")) and s["grew"].endswith("keeps it fresh.")
+    # The same facts don't call again; two calls in the cost log.
+    n = len(fake.calls)
+    be.plan_view(uid)
+    time.sleep(0.2)
+    assert len(fake.calls) == n
+    assert be.coach.spend(uid)["calls"] == 2
+    # Turned off: the rules' week again, and nothing sent.
+    be.coach.set_allowed(uid, False)
+    view = be.plan_view(uid)
+    s = next(x for x in be._this_week(view, be._plan_context(uid)["today"])["sessions"] if x["id"] == target["id"])
+    assert s.get("by") != "coach" and len(fake.calls) == n
+
+
+def test_a_30_15_ride_reads_as_sets_and_against_its_session():
+    import sys
+    sys.path.insert(0, "tests")
+    from test_effort import T0, trainer
+    parts = [(12 * 60, 120, 85, 10)]
+    for _ in range(3):
+        parts += [(30, 250, 100, 8), (15, 100, 85, 8)] * 13 + [(180, 100, 85, 8)]
+    parts += [(10 * 60, 110, 85, 8)]
+    w = train.work(trainer(T0, parts))
+    assert [(x["repeat"], x["seconds"], x["rest_s"]) for x in w["sets"]] == [(13, 30, 15)] * 3
+    c = train.classify(w, 200)
+    assert c["kind"] == "surges" and "3 sets of 13 × 30 s at about 250 W" in c["reason"]
+    j = train.jobs_done(w, 200, want={"punch": 19.5})["jobs"][0]
+    assert (j["job"], j["status"], j["have_min"]) == ("punch", "done", 19.5) and "3 sets of 13 × 30 s" in j["line"]
+    s = p.targets(p.workout("thirty_fifteens", 1.0, 60, True), 200, None)
+    a = train.against(s, w, indoor=True)
+    assert a["summary"] == "Ridden as planned." and [r["done"] for r in a["sets"]] == [13, 13, 13]
+    # Over-unders, a set of sets too, no longer trip the grader.
+    assert train.against(p.targets(p.workout("over_unders", 0.0, 60, True), 200, None), w) is not None

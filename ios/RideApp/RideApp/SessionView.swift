@@ -78,7 +78,8 @@ struct SessionDetail: View {
                 .fixedSize(horizontal: false, vertical: true)
             if let g = s.grew {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Image(systemName: g.hasPrefix("A step up") ? "arrow.up.right" : "arrow.down.right")
+                    Image(systemName: g.hasPrefix("A step up") ? "arrow.up.right" :
+                          g.hasPrefix("Something new") ? "sparkles" : "arrow.down.right")
                         .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.cobalt)
                     Text(g).font(Theme.text(14, .medium)).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
                 }

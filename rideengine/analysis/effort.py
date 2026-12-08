@@ -189,8 +189,10 @@ def find_sets(power: list, paused: list, cad: list | None = None, hr: list | Non
             continue
         lo = merged[i - 1][1] if i else 0
         hi = merged[i + 1][0] if i + 1 < len(merged) else n
-        around = [x for x in (S.mean(max(lo, a - 120), a) if a - max(lo, a - 120) >= 10 else None,
-                              S.mean(b, min(hi, b + 120)) if min(hi, b + 120) - b >= 10 else None) if x is not None]
+        # The riding either side, up to 2 min of it. 30/15s leave only a few seconds between the candidates (the
+        # 10 s smoothing eats into the 15 s easy), so 5 s of it will do (7 Dec 2026).
+        around = [x for x in (S.mean(max(lo, a - 120), a) if a - max(lo, a - 120) >= 5 else None,
+                              S.mean(b, min(hi, b + 120)) if min(hi, b + 120) - b >= 5 else None) if x is not None]
         core = S.mean(a, b)
         if not around or core is None or core < SET_CONTRAST * (sum(around) / len(around)):
             continue

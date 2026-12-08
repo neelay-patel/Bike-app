@@ -14,6 +14,7 @@ import re
 import secrets
 import shutil
 import threading
+import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
@@ -53,6 +54,11 @@ def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def coachplan_limits():
+    from rideengine.analysis import coachplan
+    return coachplan
+
+
 def train_mins(m: float) -> str:
     """Minutes of work in words, to the half minute: '7.5 min', '12 min'."""
     from rideengine.analysis.train import _mins
@@ -74,7 +80,8 @@ class Backend:
             self.registry["garmin"] = Garmin(settings.garmin_client_id, settings.garmin_client_secret,
                                              settings.public_base_url.rstrip("/") + "/garmin/callback")
         self.lock = threading.RLock()
-        self._recovery_cache: dict = {}   # user -> (what it was worked out from, recovery()); see recovery()
+        self._recovery_cache: dict = {}
+        self._coach_warmed: dict = {}   # user -> (what it was worked out from, recovery()); see recovery()
         self._stop = threading.Event()
         self.insights = Insights(self, background=background)
         from .coach import Coach
@@ -410,8 +417,26 @@ class Backend:
                         job()
                     except Exception:
                         pass
+                self.warm_coach_plans()
 
         threading.Thread(target=loop, name="poll-sources", daemon=True).start()
+
+    COACH_WARM_S = 60 * 60
+
+    def warm_coach_plans(self) -> None:
+        """Riders with the coach on: their week planned before they look (a new week on Monday, a ride synced in the
+        night), at most once an hour each. The plan view asks the coach in the background when its facts changed."""
+        now = time.time()
+        with self.lock:
+            users = [r["id"] for r in self.db.execute("SELECT id FROM users WHERE ai_personal = 1")]
+        for uid in users:
+            if now - self._coach_warmed.get(uid, 0) < self.COACH_WARM_S:
+                continue
+            self._coach_warmed[uid] = now
+            try:
+                self.plan_view(uid)
+            except Exception:
+                log.exception("coach plan warm-up failed for user %s", uid)
 
     # --- Garmin Connect: sign in with Garmin, rides pushed (backend/connectors/garmin.py) ------------------
     STATE_TTL_S = 10 * 60
@@ -998,9 +1023,27 @@ class Backend:
         hrz = p.hr_zones(max_hr, rest)
         if hrz is not None and z2:
             hrz["Z2"] = z2["bpm"]
+        aim = rules_aim = self._aim(user_id, ftp, tz)
+        # The coach's watts for this week, when it planned the week (rideengine/analysis/coachplan.py): checked
+        # against the estimate again here, whatever was stored.
+        coached = self._coach_aim(user_id, today)
+        est = ftp.get("watts")
+        if coached and est and est * (1 - coachplan_limits().AIM_STEP) <= coached <= est * (1 + coachplan_limits().AIM_ABOVE):
+            note = "set by your coach this week"
+            aim = {**ftp, "watts": coached, "base": est, "raised": note, "by": "coach",
+                   "source": ftp["source"] if ftp.get("source") == "yours" else f"{ftp['source']}, {note}"}
         return {"user_id": user_id, "tz": tz, "today": today, "feats": vfeats, "starts": starts,
-                "ftp": ftp, "aim": self._aim(user_id, ftp, tz), "hr_zones": hrz, "zone2": z2,
+                "ftp": ftp, "aim": aim, "aim_rules": rules_aim, "hr_zones": hrz, "zone2": z2,
                 "max_hr": max_hr, "resting_hr": rest}
+
+    def _coach_aim(self, user_id: int, today: date) -> Optional[int]:
+        """The watts the coach set for this week, if it planned it and the coach is on."""
+        ws = (today - timedelta(days=today.weekday())).isoformat()
+        plan = self._active_plan(user_id)
+        stored = ((plan or {}).get("coach") or {}).get(ws) or {}
+        if not stored.get("aim_watts") or not self.coach.allowed(user_id):
+            return None
+        return int(stored["aim_watts"])
 
     AIM_STEP = 0.05          # a hard session that felt easy raises the targets this much ...
     AIM_MAX = 0.15           # ... up to this far above the estimate
@@ -1130,9 +1173,16 @@ class Backend:
             w = {**w, "sessions": [self._grow(s, w["phase"], score, last) if s["date"] >= plan["grow_from"] else s
                                    for s in w["sessions"]]}
             counted = self._count_week(c, w, moved)
-            self._learn(w, counted, done, feels, today, score, last)
             replan = None
             ws = date.fromisoformat(w["week_start"])
+            if ws <= today < ws + timedelta(days=7) and self.coach.allowed(user_id):
+                # The coach plans this week (rideengine/analysis/coachplan.py); the rules' week stands until it
+                # has, and whenever a plan breaks a limit.
+                coached = self._coach_week(user_id, c, plan, w, counted, feels, weeks)
+                if coached is not w:
+                    w = coached
+                    counted = self._count_week(c, w, moved)
+            self._learn(w, counted, done, feels, today, score, last)
             if ws <= today < ws + timedelta(days=7):
                 w, replan = self._replan(user_id, c, w, counted, done)
             sessions = []
@@ -1186,6 +1236,200 @@ class Backend:
                 "zones": {z: {"name": v["name"], "pct_ftp": [round(v["ftp"][0] * 100), round(v["ftp"][1] * 100)]}
                           for z, v in p.ZONES.items()},
                 "this_week": this_week["index"] if this_week else None, "weeks": weeks}
+
+    # --- the coach plans the week (rideengine/analysis/coachplan.py; Neelay, 7 Dec 2026) ---------------------------
+    COACH_HISTORY_DAYS = 42
+
+    def _coach_ctx(self, user_id: int, c: dict, plan: dict, w: dict, counted: dict, feels: dict,
+                   force_today: bool = False) -> dict:
+        """What the referee needs (coachplan.limits and check): the rules' open sessions, the week so far, what's
+        been ridden lately, recovery's word, and the watts the coach may set."""
+        from rideengine.analysis import plan as p
+        from rideengine.analysis import today as td
+        today = c["today"]
+        ws = date.fromisoformat(w["week_start"])
+        busy = set(counted["counted"]) | set(counted["progress"])
+        open_ = [s for s in w["sessions"] if s["id"] not in busy and not s.get("off_bike")]
+        done_min = sum(round((s.get("seconds") or 0) / 60) for s in w["sessions"]
+                       if s["id"] in busy and not s.get("off_bike"))
+        recent = self._recent_kinds(c)
+        rides = [r for r in recent if r.get("kind") is not None or (r.get("minutes") or 0) >= 15]
+        rode_today = [r for r in rides if r["date"] == today]
+        # What each job's hard work has come to lately (the most in one ride, done in full), and the longest ride.
+        cut = today - timedelta(days=self.COACH_HISTORY_DAYS)
+        job_min: dict = {}
+        longest = 0
+        for f in c["feats"]:
+            d = datetime.fromtimestamp(f["start"], c["tz"]).astimezone(c["tz"]).date()
+            if not (cut <= d <= today):
+                continue
+            if d >= today - timedelta(days=56):
+                longest = max(longest, round((f.get("moving_s") or 0) / 60))
+            for j in ((self._jobs(c, f, None) or {}).get("jobs") or []):
+                if j["status"] in ("done", "more") and j["job"] in ("punch", "top_end", "hold"):
+                    job_min[j["job"]] = max(job_min.get(j["job"], 0), j["have_min"])
+        for s in w["sessions"]:             # sessions done in full this week count as ridden too
+            x = counted["counted"].get(s["id"])
+            if x:
+                for job, m in p.job_minutes(s).items():
+                    if job != "long":
+                        job_min[job] = max(job_min.get(job, 0), m)
+        last_feel = None
+        for r in sorted(rides, key=lambda r: r["date"], reverse=True):
+            if r["date"] >= today - timedelta(days=3) and (r.get("feel") or r.get("hurts")):
+                last_feel = r
+                break
+        readiness = (self.recovery(user_id).get("readiness") or {}).get("status", "unknown")
+        prev = ((plan.get("coach") or {}).get((ws - timedelta(days=7)).isoformat()) or {})
+        return {"phase": w["phase"], "weekly_hours": plan["weekly_hours"], "week_minutes_done": done_min,
+                "open": open_, "job_ridden_min": job_min, "longest_min": longest,
+                "easy_week": w["phase"] in ("recovery", "taper") or bool(w.get("eased")),
+                "hold": readiness == "strained" or bool(last_feel and (last_feel.get("hurts") or
+                                                                       last_feel.get("feel") == "wrecked")),
+                "readiness": readiness,
+                "aim_ref": prev.get("aim_watts") or c["aim_rules"].get("watts"), "estimate_w": c["ftp"].get("watts"),
+                "week_start": ws, "today": today,
+                "rode": {r["date"] for r in rides if ws <= r["date"] < today},
+                "hard_days": {r["date"] for r in rides if ws - timedelta(days=1) <= r["date"] < today
+                              and td.hard(r.get("kind"))},
+                "rode_today": bool(rode_today), "rode_today_hard": any(td.hard(r.get("kind")) for r in rode_today),
+                "force_today": force_today, "prev": prev}
+
+    def _coach_facts(self, user_id: int, c: dict, plan: dict, w: dict, counted: dict, feels: dict, ctx: dict,
+                     view_weeks: list) -> dict:
+        """What the coach plans from: no GPS or places; recovery as one word only. Nothing in it changes day to day
+        unless a ride, a tap, recovery's word or the week does, so the plan is only made again then."""
+        from rideengine.analysis import coachplan as cp
+        from rideengine.analysis import plan as p
+        from rideengine.analysis import today as td
+        from rideengine.analysis import train
+        from rideengine.analysis.effort import say_length
+        today = c["today"]
+        goal = self._goal_markers(user_id, c)
+        sessions_by_ride = {}
+        for vw in view_weeks:
+            for s in vw["sessions"]:
+                for rid in ((s.get("counted") or {}).get("rides") or []):
+                    sessions_by_ride[rid] = s
+        for s in w["sessions"]:
+            x = counted["counted"].get(s["id"])
+            for rid in (x or {}).get("rides") or ([x["ride_id"]] if x else []):
+                sessions_by_ride[rid] = s
+        rides = []
+        cut = today - timedelta(days=self.COACH_HISTORY_DAYS)
+        for f in sorted(c["feats"], key=lambda f: f["start"]):
+            d = datetime.fromtimestamp(f["start"], c["tz"]).astimezone(c["tz"]).date()
+            if not (cut <= d <= today) or (f.get("moving_s") or 0) < 15 * 60:
+                continue
+            cls = (train.classify(f["work"], c["ftp"]["watts"], c["max_hr"], c["resting_hr"]) if f.get("work")
+                   else {"kind": None})
+            sets = [f"{x['repeat']} × {say_length(x['seconds'])} at {x['power']} W"
+                    for x in (f.get("work") or {}).get("sets") or [] if x.get("repeat", 0) >= 2]
+            feel, hurts = feels.get(f["ride_id"], (None, False))
+            s = sessions_by_ride.get(f["ride_id"])
+            row = {"date": d.isoformat(), "weekday": td.WEEKDAY[d.weekday()], "minutes": round((f.get("moving_s") or 0) / 60),
+                   "indoor": bool(f.get("indoor")), "what_it_was": train.TITLES.get(cls.get("kind")) if cls.get("kind") else None,
+                   "jobs": (self._jobs(c, f, None) or {}).get("summary"), "interval_sets": sets or None,
+                   "avg_power_w": f.get("power"), "felt": feel, "something_hurt": hurts or None}
+            if s:
+                fd = self.ride_feel(user_id, f["ride_id"]) or {}
+                then = fd.get("from_w") or self._aim(user_id, c["ftp"], c["tz"], before=f["ride_id"]).get("watts")
+                t = p.targets(s, then, c["hr_zones"]) if then and s.get("steps") else s
+                main = next((x["steps"][0].get("target", {}).get("watts") for x in t.get("steps") or []
+                             if x.get("steps") and x["steps"][0].get("target")), None)
+                row["counted_as"] = {"session": s["title"], "main_set": cp.main_set(s), "main_target_w": main}
+                if d >= today - timedelta(days=21) and f.get("work"):
+                    a = self._ridden_against(user_id, c, s, f["work"], f["ride_id"], then=then)
+                    if a:      # set by set against its targets, as the engine judged it
+                        row["counted_as"]["against_targets"] = {"summary": a["summary"], "sets": a["lines"],
+                                                                "verdicts": [r["verdict"] for r in a["sets"]]}
+            rides.append({k: v for k, v in row.items() if v is not None})
+        def sess(s, status):
+            return {"id": s["id"], "planned_day": td.WEEKDAY[date.fromisoformat(s["date"]).weekday()],
+                    "kind": s["kind"], "title": s["title"], "job": p.JOB_OF.get(s["kind"]),
+                    "level": s.get("level", 0.0), "minutes": round((s.get("seconds") or 0) / 60),
+                    "main_set": cp.main_set(s), "status": status}
+        busy = set(counted["counted"]) | set(counted["progress"])
+        prev = ctx["prev"]
+        facts = {
+            "goal": ({"title": goal["title"], "in_the_riders_words": goal.get("words"), "weeks_left": goal.get("weeks_left"),
+                      "numbers": [{k: m[k] for k in ("name", "meaning", "current", "target", "unit")}
+                                  for m in goal.get("markers", [])]} if goal else None),
+            "week": {"start": w["week_start"], "number": w["index"], "of": len(plan["weeks"]), "phase": w["phase"],
+                     "phases_ahead": [x["phase"] for x in plan["weeks"] if x["week_start"] > w["week_start"]][:4],
+                     "weekly_hours": plan["weekly_hours"], "riding_days": plan["days"]},
+            "this_week_done_or_started": [sess(s, "done" if s["id"] in counted["counted"] else "started")
+                                          for s in w["sessions"] if s["id"] in busy and not s.get("off_bike")],
+            "open_sessions_as_the_rules_have_them": [sess(s, "open") for s in ctx["open"]],
+            "rides_last_six_weeks": rides,
+            "most_hard_work_ridden_lately_min": ctx["job_ridden_min"],
+            "longest_ride_last_eight_weeks_min": ctx["longest_min"],
+            "watts": {"estimate_from_best_20_min": c["ftp"].get("watts"), "aim_last_week": ctx["aim_ref"],
+                      "best_20_min_w": (c["ftp"].get("watts") and round(c["ftp"]["watts"] / 0.95)) or None},
+            "recovery_today": ctx["readiness"],
+            "last_ride_wrecked_or_hurt": ctx["hold"] and ctx["readiness"] != "strained",
+            "last_week_coach_plan": ({"week_note": prev.get("week_note"),
+                                      "sessions": [{k: e[k] for k in ("kind", "level", "minutes")}
+                                                   for e in (prev.get("sessions") or {}).values()]} if prev else None),
+            "limits": cp.limits(ctx),
+        }
+        if ctx.get("force_today"):
+            facts["today"] = today.isoformat()
+        return facts
+
+    def _coach_week(self, user_id: int, c: dict, plan: dict, w: dict, counted: dict, feels: dict,
+                    view_weeks: list) -> dict:
+        """This week as the coach planned it: its stored sizes on the sessions, and a new plan asked for (in the
+        background) when the facts have changed. Returns `w` itself when nothing applies."""
+        from rideengine.analysis import coachplan as cp
+        ws = w["week_start"]
+        stored = ((plan.get("coach") or {}).get(ws) or {})
+        entries = stored.get("sessions") or {}
+        ctx = self._coach_ctx(user_id, c, plan, w, counted, feels)
+        open_ids = {s["id"] for s in ctx["open"]}
+        # A stored plan is checked again against today's week (the days left change): if its open sessions no longer
+        # fit, they go back to the rules and the coach plans again with today's date.
+        live = {sid: e for sid, e in entries.items() if sid in open_ids}
+        if live and cp.check({"sessions": list(live.values())}, ctx):
+            entries = {sid: e for sid, e in entries.items() if sid not in open_ids}
+            ctx = {**ctx, "force_today": True}
+        facts = self._coach_facts(user_id, c, plan, w, counted, feels, ctx, view_weeks)
+        plan_id = plan["plan_id"]
+
+        def store(out: dict) -> None:
+            with self.lock:
+                row = self.db.execute("SELECT data FROM plans WHERE plan_id = ?", (plan_id,)).fetchone()
+                if row is None:
+                    return
+                data = json.loads(row["data"])
+                had = ((data.get("coach") or {}).get(ws) or {}).get("sessions") or {}
+                kept = {sid: e for sid, e in had.items() if sid not in open_ids}     # sessions already ridden keep theirs
+                data.setdefault("coach", {})[ws] = {
+                    "sessions": kept | {e["id"]: {**e, "level": float(e["level"])} for e in out["sessions"]},
+                    "aim_watts": out.get("aim_watts"), "week_note": out.get("week_note"), "at": time.time()}
+                self.db.execute("UPDATE plans SET data = ? WHERE plan_id = ?", (json.dumps(data), plan_id))
+
+        self.coach.plan_week(user_id, ws, facts, lambda d: cp.check(d, ctx), store)
+        if not entries:
+            return w
+        rules = {s["id"]: s for s in w["sessions"]}
+        sessions = []
+        for s in w["sessions"]:
+            e = entries.get(s["id"])
+            if e is None or s.get("off_bike") or e["kind"] not in cp.KINDS:
+                sessions.append(s)
+                continue
+            mine = cp.apply(s, e)
+            same = (e["kind"] == s["kind"] and abs(e["level"] - (s.get("level") or 0.0)) < 1e-9
+                    and abs(mine.get("seconds", 0) - (s.get("seconds") or 0)) < 60)
+            if same:
+                sessions.append({**s, "by": "coach", "coach_why": mine["coach_why"]})
+                continue
+            size = (train_mins(round((mine.get("seconds") or 0) / 60)) if e["kind"] in cp.TIMED
+                    else cp.main_set(mine))
+            mine["grew"] = f"{cp.step_words(rules[s['id']], mine)}: {size}. {mine['coach_why']}"
+            sessions.append(mine)
+        return {**w, "sessions": sessions, "coach_note": stored.get("week_note")}
 
     def _replan(self, user_id: int, c: dict, w: dict, counted: dict, done: set) -> tuple[dict, dict]:
         """This week laid out again from what's left (docs/train-method.md, after every ride): the open sessions

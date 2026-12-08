@@ -35,8 +35,10 @@ Every rule below serves three aims, in this order. Riders should be **getting be
    says how; it doesn't nag.
 5. **The plan learns from evidence, in small steps it explains**: how sessions felt, recovery, the goal's numbers
    moving or not, the jobs that keep getting skipped.
-6. **The engine calculates, the AI explains and proposes.** The AI never counts a ride, never makes up a number and
-   never crosses a limit; the engine checks everything it proposes.
+6. **The engine calculates, the AI explains, proposes and plans the week.** The AI never counts a ride, never makes
+   up a number and never crosses a limit; the engine checks everything it proposes. Since 7 Dec 2026 the coach, when
+   on, sizes this week's open sessions and the watts (`rideengine/analysis/coachplan.py`, below); the rules size
+   them when it's off or a plan breaks a limit.
 7. **Plain words** (`docs/train-words.md`): what the ride did, what's left, why. No FTP, TSS, zones by number,
    "compliance" or guilt.
 
@@ -157,6 +159,18 @@ Neelay's call: use the term **zone 2**, the one zone name every rider knows; pla
   a different way to do a skipped job. Proposals come in a fixed format (the change, the reason, the rules it relies
   on); the engine checks them against the limits; small changes apply automatically and are said in a line; bigger
   ones (the week's hours, the mix of jobs, the goal) wait for the rider's OK.
+- **Plans the week** (7 Dec 2026, `rideengine/analysis/coachplan.py`, `Coach.plan_week`): for this week's open
+  sessions it picks the workout (surges, 30/15s, sprints, VO2, sweet spot, threshold, over-unders, long, zone 2,
+  easy), its size and minutes, a group ride's minutes (a group ride stays one), and the watts every target starts
+  from, each with a one-line why shown on the session ("Something new: ...", "A step up: ..."). It sees six weeks of
+  rides (jobs, sets, watts, how they felt, each set against its targets), the goal, the phase, recovery's one word and
+  the limits in numbers. The engine checks the plan (`coachplan.check`): job work at most 20% beyond the most ridden
+  in one ride lately (the lightest size always allowed), watts within 5% of last week's and at most 15% above the
+  estimate, the week's minutes at most 10% over the plan's, no more hard sessions than the rules' week and none back
+  to back, a long ride at most 30 min past the longest of the last 8 weeks, an easier week no harder than the rules',
+  and no step up when recovery is strained or the last ride was wrecked or hurt. A plan that breaks one goes back
+  once with what it broke; then the rules stand. Planned again only when the facts change (a ride, a tap, recovery's
+  word, a new week), in the background, and warmed hourly so Monday's week is ready.
 - **Explains**: the ride's story, why today's suggestion, the weekly review, "why?" on anything.
 - **Never**: counts a ride, makes up or changes a number, crosses a limit, gives medical advice, or sees recovery
   numbers.

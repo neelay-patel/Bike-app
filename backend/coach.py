@@ -152,6 +152,70 @@ BRIEF_SCHEMA = {
     "additionalProperties": False,
 }
 
+PLAN_VERSION = 3             # bump when the planning instructions change, so weeks are planned again
+
+
+def _plan_system() -> str:
+    from rideengine.analysis import coachplan
+    return """You are the coach in Rohv, a cycling app, and you plan the rider's week. The rider wants to get
+faster and go further, towards their goal, and to feel the training build week to week. The app's engine measures
+everything (what each ride did, how hard, how it felt) and referees your plan against hard limits; you decide.
+
+You get this week's open sessions as the app's simple rules would size them, the rides of the last six weeks with
+what each did and how it felt, what was ridden against the targets, the most of each job's work ridden lately, the
+week's limits, recovery's one word, the goal and how far away it is.
+
+Plan this week's open sessions: for each one you change, choose a workout from the library, its level and its
+minutes, and say why in one short sentence the rider will read on the session ("why"; never say which day: the
+app places the sessions on the days left). Leave a session out to keep it as the rules have it. Set aim_watts: what the rider could hold for about an hour, which every target is a share
+of. Write week_note: one or two sentences on what this week builds and why.
+
+How to coach (in this order: growth first, then earned encouragement, then teaching why):
+- Progress one thing at a time and keep it earned: done in full and felt good or easy, step it up (more reps, then
+  longer, then harder); felt hard but done, hold; partly done, hold or ease; wrecked or something hurt, step back.
+- aim_watts is what every target is worked out from. The estimate from the best 20 minutes is often low for a
+  rider who rarely rides 20 minutes flat out, so go by how the sessions were ridden (against_targets): sets above
+  their targets and felt good or easy, raise it (to the top of the limit if well above); inside them and felt good,
+  a small rise; under them or felt hard, hold; wrecked or hurt, lower it.
+- Some levels give the same main set; choose the level by the set it gives, not the number.
+- The long ride grows too, about 10 to 15 minutes a week when the last one went well, towards what the goal needs.
+- Variety within a job keeps it fresh: alternate workouts that do the same job (surges, 30/15s, sprints for punch;
+  sweet spot, threshold, over-unders for hold) rather than the same session every week.
+- Recovery "strained", or the last ride wrecked or hurt: no step up anywhere this week; ease if in doubt.
+- Easy days stay easy. Keep the week's mix of jobs unless the goal clearly needs otherwise. A group ride stays a
+  group ride (riding with others is the point), but its minutes may grow: with no long ride in the week, it is
+  the long ride.
+- Stay inside every limit in the facts. A plan that breaks one comes back to you.
+
+Words (Rohv's words guide): plain words, "you" for the rider. Use only numbers that appear in the facts or the
+library. Never: FTP, TSS, CTL, zones by number, ERG, "load", "compliance". No empty praise, no guilt, no medical
+advice, never mention recovery numbers. Indoors or out is the rider's choice.
+
+The library (kind, its job, and the main set at each level for an hour's session):
+""" + json.dumps(coachplan.library(), ensure_ascii=False)
+
+
+def plan_schema() -> dict:
+    from rideengine.analysis import coachplan
+    return {
+        "type": "object",
+        "properties": {
+            "sessions": {"type": "array", "items": {
+                "type": "object",
+                "properties": {"id": {"type": "string"},
+                               "kind": {"type": "string", "enum": coachplan.KINDS},
+                               "level": {"type": "number", "description": "One of 0, 0.25, 0.5, 0.75, 1."},
+                               "minutes": {"type": "integer"},
+                               "why": {"type": "string", "description": "One short sentence for the rider."}},
+                "required": ["id", "kind", "level", "minutes", "why"], "additionalProperties": False}},
+            "aim_watts": {"type": "integer", "description": "0 when the facts have no watts."},
+            "week_note": {"type": "string"},
+        },
+        "required": ["sessions", "aim_watts", "week_note"],
+        "additionalProperties": False,
+    }
+
+
 _NUM = re.compile(r"(?<![\w.])(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)(?![\w])")
 
 
@@ -393,6 +457,107 @@ class Coach:
         """The Sunday review in the coach's words, for these facts (written in the background the first time, like
         a ride story). The engine's words stay when there's none."""
         return self.ride_story(user_id, week_start, facts, key=f"review:{week_start}")
+
+    # --- the week's plan (coach plans, engine referees: rideengine/analysis/coachplan.py; 7 Dec 2026) -------------
+    def plan_week(self, user_id: int, week_start: str, facts: dict, check, on_ok, wait: bool = False) -> Optional[dict]:
+        """The coach's plan for this week, if one was made for these facts; else it's made in the background (the
+        rules' week shows until then). `check(plan)` returns what a plan breaks; `on_ok(plan)` stores a good one."""
+        if not self.allowed(user_id):
+            return None
+        key = f"plan:{week_start}"
+        h = _hash({"plan": PLAN_VERSION, **facts})
+        with self.lock:
+            row = self.db.execute("SELECT input_hash, output FROM coach_texts WHERE user_id = ? AND key = ?",
+                                  (user_id, key)).fetchone()
+        if row and row["input_hash"] == h:
+            out = json.loads(row["output"])
+            return out if out.get("ok") else None
+        if not self.within_month(user_id):
+            return None
+        if wait:
+            return self._plan(user_id, key, h, facts, check, on_ok)
+        with self._plock:
+            if (user_id, key, h) in self._pending:
+                return None
+            self._pending.add((user_id, key, h))
+
+        def run():
+            try:
+                self._plan(user_id, key, h, facts, check, on_ok)
+            except Exception:
+                log.exception("coach plan failed for %s", key)
+            finally:
+                with self._plock:
+                    self._pending.discard((user_id, key, h))
+        threading.Thread(target=run, name=f"coach-{key}", daemon=True).start()
+        return None
+
+    PLAN_TRIES = 2                 # the first plan, and one more with what it broke
+
+    def _plan(self, user_id: int, key: str, h: str, facts: dict, check, on_ok) -> Optional[dict]:
+        import anthropic
+        from rideengine.analysis import coachplan
+        allowed_numbers = {"facts": facts, "library": coachplan.library()}
+        messages = [{"role": "user", "content": "Facts about this week (JSON):\n" + json.dumps(facts, sort_keys=True)}]
+        out = {"ok": False}
+        for attempt in range(self.PLAN_TRIES):
+            started, usage = time.time(), None
+            try:
+                r = self.client().beta.messages.create(
+                    model=MODEL,
+                    max_tokens=16000,
+                    betas=["server-side-fallback-2026-07-01"],
+                    fallbacks="default",
+                    thinking={"type": "adaptive"},
+                    output_config={"effort": "medium", "format": {"type": "json_schema", "schema": plan_schema()}},
+                    system=[{"type": "text", "text": _plan_system(), "cache_control": {"type": "ephemeral"}}],
+                    messages=messages,
+                    timeout=240.0,
+                )
+                usage = r.usage
+                if r.stop_reason == "refusal":
+                    out = {"ok": False, "why": "refusal"}
+                elif r.stop_reason == "max_tokens":
+                    out = {"ok": False, "why": "max_tokens"}
+                else:
+                    text = next((b.text for b in r.content if b.type == "text"), "")
+                    data = json.loads(text)
+                    problems = list(check(data))
+                    words = " ".join([data.get("week_note", "")] + [e.get("why", "") for e in data.get("sessions", [])])
+                    bad = check_numbers(words, allowed_numbers)
+                    if bad:
+                        problems.append("numbers that aren't in the facts or the library: " + ", ".join(bad))
+                    if not problems:
+                        out = {"ok": True, "by": "ai", "model": r.model, "tries": attempt + 1,
+                               **({"first_problems": out["problems"]} if out.get("problems") else {}),
+                               "sessions": data.get("sessions", []), "aim_watts": data.get("aim_watts") or None,
+                               "week_note": (data.get("week_note") or "").strip()}
+                    else:
+                        out = {"ok": False, "why": "limits", "problems": problems, "tries": attempt + 1}
+                        messages += [{"role": "assistant", "content": text},
+                                     {"role": "user", "content": "That plan breaks these limits:\n- "
+                                      + "\n- ".join(problems) + "\nSend the whole plan again, inside every limit."}]
+            except (anthropic.APIStatusError, anthropic.APIConnectionError) as exc:
+                log.warning("coach plan call failed for %s: %s", key, type(exc).__name__)
+                out = {"ok": False, "why": type(exc).__name__}
+            except (ValueError, KeyError, TypeError) as exc:
+                out = {"ok": False, "why": f"reply: {type(exc).__name__}"}
+            cost = _cost(usage)
+            with self.lock:
+                self.db.execute("INSERT INTO coach_usage (user_id, key, model, input_tokens, output_tokens, cache_read, "
+                                "cache_write, cost_usd, seconds, ok, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                (user_id, key, MODEL, *(cost["tokens"]), cost["usd"], round(time.time() - started, 2),
+                                 1 if out.get("ok") else 0, time.time()))
+            if out.get("ok") or out.get("why") != "limits":
+                break
+        with self.lock:
+            self.db.execute("INSERT OR REPLACE INTO coach_texts (user_id, key, input_hash, output, created_at) "
+                            "VALUES (?, ?, ?, ?, ?)", (user_id, key, h, json.dumps(out), time.time()))
+        if out.get("ok"):
+            on_ok(out)
+            return out
+        log.info("coach plan for %s not used: %s", key, out.get("why"))
+        return None
 
     def spend(self, user_id: int) -> dict:
         with self.lock:
