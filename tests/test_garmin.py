@@ -287,3 +287,47 @@ def test_the_rider_card_says_its_ratings_come_partly_from_garmin(be, fake):
     assert "GARMIN EDGE 840 DATA" in be.rider_card_html(uid)
     other, _ = be.create_user()
     assert be.garmin_devices(other) == [] and "GARMIN" not in be.rider_card_html(other)
+
+
+# --- Activity Details: another app's ride (Zwift's), handed on by Garmin (8 Dec 2026) --------------
+def ride_details(aid="z1", manual=True, samples=True, device="Zwift", user="g-123"):
+    s = [{"startTimeInSeconds": int(T0) + i, "latitudeInDegree": -11.64 + i * 1e-5, "longitudeInDegree": 166.95,
+          "elevationInMeters": 10.0 + i * 0.05, "heartRate": 140, "speedMetersPerSecond": 9.0, "powerInWatts": 180.0,
+          "bikeCadenceInRPM": 88.0, "totalDistanceInMeters": 9.0 * i, "movingDurationInSeconds": i}
+         for i in range(0, 1800)] if samples else []
+    return {"activityDetails": [{"userId": user, "summaryId": f"{aid}-detail", "activityId": aid,
+                                 "summary": {"activityType": "VIRTUAL_RIDE", "startTimeInSeconds": int(T0),
+                                             "durationInSeconds": 1800, "distanceInMeters": 16200.0,
+                                             "totalElevationGainInMeters": 90.0, "activeKilocalories": 400,
+                                             "deviceName": device, "manual": manual,
+                                             "activityName": "Watopia ride"},
+                                 "samples": s}]}
+
+
+def test_another_apps_ride_arrives_from_activity_details(be, fake, caplog):
+    uid, token = be.create_user()
+    connect(be, token)
+    with caplog.at_level("INFO", logger="uvicorn.error"):
+        assert push(be, ride_details()).json() == {"kept": 1}
+    line = next(r.getMessage() for r in caplog.records if r.getMessage().startswith("garmin push:"))
+    assert "details: VIRTUAL_RIDE manual=True device=Zwift samples=1800" in line
+    assert "cadence/ele/hr/lat/lon/power/speed" in line and "g-123" not in line and "Watopia" not in line
+    rides = be.rides(uid)
+    assert len(rides) == 1 and rides[0]["attribution"] == "Garmin"
+    from backend import db
+    rec = json.loads(db.unpack(be.db.execute("SELECT data FROM recordings WHERE provider = 'garmin'").fetchone()["data"]))
+    assert rec["device"] == "Zwift (via Garmin)" and rec["indoor"] is True
+    assert rec["totals"]["ascent_m"] == 90.0 and rec["totals"]["distance_m"] == 16200.0
+    assert not fake.downloaded   # nothing to fetch: the samples came in the push
+    push(be, ride_details())     # sent again: still one ride
+    assert len(be.rides(uid)) == 1
+
+
+def test_details_from_a_garmin_device_or_without_samples_add_nothing(be, fake):
+    uid, token = be.create_user()
+    connect(be, token)
+    assert push(be, ride_details(manual=False, device="Edge 840")).json() == {"kept": 0}   # the files feed has it
+    assert push(be, ride_details(aid="z2", samples=False)).json() == {"kept": 1}
+    assert be.rides(uid) == []
+    assert be.db.execute("SELECT result FROM push_inbox WHERE kind = 'activityDetails'").fetchone()["result"] \
+        == "details without samples"

@@ -109,6 +109,12 @@ push_work / keep_tokens_alive`; the app's button is `SignInConnectButton` in `Co
   from the one-time link (24 hours) and ingest it. Only cycling activity types; only links on apis.garmin.com;
   only from Garmin's address ranges with our client id. The push's device name is kept beside the file
   (`<file>.meta.json`) for Garmin's attribution.
+- **Other apps' rides (Zwift):** the files feed carries only rides recorded on a Garmin device, so the 3 and 4 Dec
+  Zwift rides never came by push (the personal key, which reads all of Garmin Connect, had them). Since 8 Dec we
+  also take the **Activity Details** feed (tick it in Garmin's endpoint tool, same URL): an item flagged `manual`
+  (not from a Garmin device) is kept whole and its samples become the ride (`garmin.read_details`, kept as
+  `<id>.json`). Garmin-device items are left to the files feed. Every details push is logged by shape (type, manual,
+  device, sample count, channels) so the first Zwift ride shows whether Garmin sends samples at all.
 - **No history on Starter:** rides from before connecting come from the Garmin history file. A ride already in from
   the personal key or the history file isn't added twice.
 - **Disconnecting** in Rohv, or deleting the account, calls Garmin's DELETE registration and deletes the rides;

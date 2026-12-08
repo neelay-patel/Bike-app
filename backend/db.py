@@ -318,7 +318,7 @@ CREATE TABLE IF NOT EXISTS push_inbox (         -- a provider's push, kept until
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id       INTEGER NOT NULL REFERENCES users(id),
     provider      TEXT NOT NULL,
-    kind          TEXT NOT NULL,        -- activityFiles | deregistrations | userPermissionsChange
+    kind          TEXT NOT NULL,        -- activityFiles | activityDetails | deregistrations | userPermissionsChange
     body          TEXT NOT NULL,        -- the one item, as JSON
     received_at   REAL NOT NULL,
     tries         INTEGER NOT NULL DEFAULT 0,

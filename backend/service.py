@@ -440,7 +440,7 @@ class Backend:
 
     # --- Garmin Connect: sign in with Garmin, rides pushed (backend/connectors/garmin.py) ------------------
     STATE_TTL_S = 10 * 60
-    PUSH_KINDS = ("activityFiles", "deregistrations", "userPermissionsChange")
+    PUSH_KINDS = ("activityFiles", "activityDetails", "deregistrations", "userPermissionsChange")
     PUSH_KEEP = ("userId", "summaryId", "activityId", "fileType", "callbackURL", "activityType", "deviceName",
                  "startTimeInSeconds", "manual", "permissions", "changeTimeInSeconds")   # no names or notes
 
@@ -504,7 +504,7 @@ class Backend:
     def garmin_receive(self, body: dict, client_id: Optional[str], ip: Optional[str]) -> int:
         """A push from Garmin: check it's Garmin, keep each item for a known rider, and return at once (the work
         happens in push_work, after the answer). Raises PermissionError if it isn't from Garmin."""
-        from .connectors.garmin import CYCLING_TYPES, from_garmin
+        from .connectors.garmin import CYCLING_TYPES, details_shape, from_garmin
         c = self._garmin()
         if not client_id or not secrets.compare_digest(client_id, c.client_id):
             raise PermissionError("wrong client")
@@ -515,6 +515,7 @@ class Backend:
         # arrived since sign-in and the logs couldn't say whether Garmin had sent anything at all.
         seen: dict[str, int] = {}
         not_rides: list[str] = []
+        details: list[str] = []
         unknown = 0
         with self.lock:
             for kind in self.PUSH_KINDS:
@@ -523,22 +524,36 @@ class Backend:
                     if not isinstance(item, dict):
                         continue
                     seen[kind] = seen.get(kind, 0) + 1
-                    if kind == "activityFiles" and str(item.get("activityType", "")).upper() not in CYCLING_TYPES:
-                        not_rides.append(str(item.get("activityType", "?"))[:40])
+                    summary = item.get("summary") if isinstance(item.get("summary"), dict) else {}
+                    kind_of = item.get("activityType", summary.get("activityType", ""))
+                    if kind in ("activityFiles", "activityDetails") and str(kind_of).upper() not in CYCLING_TYPES:
+                        not_rides.append(str(kind_of or "?")[:40])
                         continue   # not a ride: never downloaded
+                    if kind == "activityDetails":
+                        details.append(details_shape(item))
+                        if summary.get("manual", item.get("manual")) is not True:
+                            continue   # from a Garmin device: the files feed brings the original file
                     row = self.db.execute("SELECT user_id FROM provider_accounts WHERE provider = 'garmin' "
                                           "AND account_id = ?", (str(item.get("userId", "")),)).fetchone()
                     if row is None:
                         unknown += 1
                         continue
-                    slim = {k: item[k] for k in self.PUSH_KEEP if k in item}
+                    if kind == "activityDetails":   # the samples are the ride: kept whole, less the name
+                        keep = {**item, "summary": {k: v for k, v in summary.items()
+                                                    if k not in ("activityName", "activityDescription")}}
+                        keep.pop("activityName", None)
+                        keep.pop("activityDescription", None)
+                        body_ = db.pack(json.dumps(keep))
+                    else:
+                        body_ = json.dumps({k: item[k] for k in self.PUSH_KEEP if k in item})
                     self.db.execute("INSERT INTO push_inbox (user_id, provider, kind, body, received_at) "
-                                    "VALUES (?, 'garmin', ?, ?, ?)", (row["user_id"], kind, json.dumps(slim), db.now()))
+                                    "VALUES (?, 'garmin', ?, ?, ?)", (row["user_id"], kind, body_, db.now()))
                     kept += 1
         other = sorted(k for k in body if k not in self.PUSH_KINDS) if isinstance(body, dict) else []
-        log.info("garmin push: %s; kept %d%s%s%s", ", ".join(f"{k} {n}" for k, n in seen.items()) or "nothing we use",
+        log.info("garmin push: %s; kept %d%s%s%s%s", ", ".join(f"{k} {n}" for k, n in seen.items()) or "nothing we use",
                  kept, f"; not rides: {', '.join(not_rides)}" if not_rides else "",
                  f"; unknown riders: {unknown}" if unknown else "",
+                 f"; details: {' | '.join(details[:5])}" if details else "",
                  f"; other kinds: {', '.join(o[:40] for o in other[:10])}" if other else "")
         return kept
 
@@ -557,7 +572,7 @@ class Backend:
                 with self.lock:
                     self.db.execute("UPDATE push_inbox SET tries = tries + 1 WHERE id = ?", (r["id"],))
                 try:
-                    result = self._push_item(r["user_id"], r["kind"], json.loads(r["body"]))
+                    result = self._push_item(r["user_id"], r["kind"], json.loads(db.unpack(r["body"])))
                 except ConnectorError as exc:   # left for another try (the poll loop), up to 5
                     with self.lock:
                         self.db.execute("UPDATE push_inbox SET result = ? WHERE id = ?", (str(exc)[:200], r["id"]))
@@ -590,6 +605,17 @@ class Backend:
         aid = str(item.get("activityId") or item.get("summaryId") or "")
         if not aid or any(self.has_recording(uid, p, aid) or self.is_deleted(uid, p, aid) for p in GARMIN_FAMILY):
             return "known"
+        if kind == "activityDetails":   # another app's ride (Zwift's), its samples in the push itself
+            if not item.get("samples"):
+                return "details without samples"
+            try:
+                self.ingest(uid, "garmin", aid, "json", json.dumps(item).encode())
+            except ValueError:
+                return "unreadable"
+            with self.lock:
+                self.db.execute("UPDATE connections SET last_sync_at = ? WHERE user_id = ? AND provider = 'garmin'",
+                                (db.now(), uid))
+            return "added from details"
         c = self._garmin()
         try:
             kind_, blob = c.download(secret, str(item.get("callbackURL", "")), str(item.get("fileType", "FIT")))

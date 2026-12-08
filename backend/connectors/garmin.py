@@ -13,6 +13,11 @@ data/garmin-docs/ (git-ignored); what the code relies on, in our own words:
   changes arrive the same way. A "Disconnect" or "Delete account" in Rohv must call DELETE registration.
 - Pushes come from Garmin's published address ranges and carry our client id in a header.
 
+- The Activity Files feed carries only activities recorded on a Garmin device. Rides another app uploaded to
+  Garmin Connect (Zwift's) come, if at all, in the Activity Details feed, flagged "manual" (not from a Garmin
+  device), with the activity's samples in the push itself. Garmin says the samples may be empty for those: tried
+  8 Dec 2026 to find out (read_details; Garmin-device details are left to the files feed).
+
 Only cycling activities are kept (CYCLING_TYPES); everything else is ignored without being downloaded.
 """
 from __future__ import annotations
@@ -31,7 +36,7 @@ import httpx
 
 from rideengine.importers.fit import read_fit
 from rideengine.importers.gpx import read_gpx
-from rideengine.model import Recording
+from rideengine.model import Recording, Sample
 
 from .base import Connector, ConnectorError, ProviderInfo
 from .garmin_personal import MAX_FILE_BYTES, _unzip_activity
@@ -79,6 +84,56 @@ def device_label(name: Optional[str]) -> str:
     if not name or name.lower() == "unknown":
         return "Garmin"
     return name if name.lower().startswith("garmin") else f"Garmin {name}"
+
+
+# An Activity Details sample's fields, as our sample channels.
+DETAIL_CHANNELS = {"latitudeInDegree": "lat", "longitudeInDegree": "lon", "elevationInMeters": "ele",
+                   "speedMetersPerSecond": "speed", "heartRate": "hr", "powerInWatts": "power",
+                   "bikeCadenceInRPM": "cadence", "airTemperatureCelcius": "temp"}
+DETAIL_TOTALS = {"distanceInMeters": "distance_m", "durationInSeconds": "elapsed_s", "activeKilocalories": "calories",
+                 "totalElevationGainInMeters": "ascent_m", "totalElevationLossInMeters": "descent_m",
+                 "averageHeartRateInBeatsPerMinute": "avg_hr", "maxHeartRateInBeatsPerMinute": "max_hr",
+                 "maxSpeedInMetersPerSecond": "max_speed_ms"}
+INDOOR_TYPES = {"INDOOR_CYCLING", "VIRTUAL_RIDE", "INDOOR_HANDCYCLING"}
+
+
+def details_shape(item: dict) -> str:
+    """What an Activity Details push holds, for the log: no ids, names, places or values."""
+    summary = item.get("summary") if isinstance(item.get("summary"), dict) else {}
+    samples = item.get("samples") if isinstance(item.get("samples"), list) else []
+    keys = sorted({DETAIL_CHANNELS[k] for s in samples if isinstance(s, dict) for k in s if k in DETAIL_CHANNELS})
+    return (f"{summary.get('activityType', '?')} manual={summary.get('manual', item.get('manual'))} "
+            f"device={str(summary.get('deviceName', '?'))[:30]} samples={len(samples)} "
+            f"channels={'/'.join(keys) or 'none'} laps={len(item.get('laps') or [])}")
+
+
+def read_details(path: str, external_id: str) -> Recording:
+    """A ride from an Activity Details push (kept as JSON): Zwift's ride as Garmin hands it on."""
+    item = json.load(open(path))
+    summary = item.get("summary") or {}
+    samples: list[Sample] = []
+    for s in item.get("samples") or []:
+        t = s.get("startTimeInSeconds")
+        if not isinstance(t, (int, float)):
+            continue
+        vals = {ch: float(s[k]) for k, ch in DETAIL_CHANNELS.items() if isinstance(s.get(k), (int, float))}
+        samples.append(Sample(t=float(t), **vals))
+    if not samples:
+        raise ValueError("Garmin's activity details had no samples")
+    samples.sort(key=lambda x: x.t)
+    totals = {key: float(summary[k]) for k, key in DETAIL_TOTALS.items() if isinstance(summary.get(k), (int, float))}
+    moving = [s.get("movingDurationInSeconds") for s in item.get("samples") or []
+              if isinstance(s.get("movingDurationInSeconds"), (int, float))]
+    if moving:
+        totals["moving_s"] = float(max(moving))
+    name = " ".join(str(summary.get("deviceName") or "").split())[:40]
+    device = device_label(name) if summary.get("manual") is False else \
+        f"{name if name and name.lower() not in ('unknown', 'garmin') else 'Another app'} (via Garmin)"
+    kind = str(summary.get("activityType", "")).upper()
+    indoor = kind in INDOOR_TYPES or (not any(s.lat is not None for s in samples)
+                                      and any(s.power is not None for s in samples))
+    return Recording(source="garmin", device=device, start=samples[0].t, end=samples[-1].t, indoor=indoor,
+                     samples=samples, totals=totals, origin=f"garmin:{external_id}")
 
 
 class Garmin(Connector):
@@ -208,6 +263,8 @@ class Garmin(Connector):
 
     # --- normalize ------------------------------------------------------------------------------
     def normalize(self, path: str, external_id: str) -> Recording:
+        if path.endswith(".json"):
+            return read_details(path, external_id)
         device = "Garmin"
         meta = path + ".meta.json"
         if os.path.exists(meta):
