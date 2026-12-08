@@ -5,6 +5,7 @@ Flow for every activity, whichever way it arrives:
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import logging
@@ -73,6 +74,7 @@ class Backend:
             self.registry["garmin"] = Garmin(settings.garmin_client_id, settings.garmin_client_secret,
                                              settings.public_base_url.rstrip("/") + "/garmin/callback")
         self.lock = threading.RLock()
+        self._recovery_cache: dict = {}   # user -> (what it was worked out from, recovery()); see recovery()
         self._stop = threading.Event()
         self.insights = Insights(self, background=background)
         from .coach import Coach
@@ -295,6 +297,24 @@ class Backend:
     def recovery(self, user_id: int) -> dict:
         """HRV, resting heart rate, VO2 max and heart-rate recovery after rides, against the rider's
         own usual range (rideengine.analysis.wellness). For the rider only: never shared."""
+        # Kept until the metrics, the rides' features or the day change (7 Dec 2026: one Today screen worked it
+        # out 10 times, about 4 s each on the host, and the app's screens came up blank while they waited). An
+        # INSERT OR REPLACE gives the row a new rowid, so count and highest rowid see every change.
+        with self.lock:
+            key = (tuple(self.db.execute("SELECT COUNT(*), MAX(rowid) FROM metrics WHERE user_id = ?",
+                                         (user_id,)).fetchone()),
+                   tuple(self.db.execute("SELECT COUNT(*), MAX(rowid) FROM ride_features WHERE user_id = ?",
+                                         (user_id,)).fetchone()),
+                   str(self.insights.tz(user_id)), datetime.now(self.insights.tz(user_id)).date().isoformat())
+            hit = self._recovery_cache.get(user_id)
+            if hit and hit[0] == key:
+                return copy.deepcopy(hit[1])
+        out = self._recovery(user_id)
+        with self.lock:
+            self._recovery_cache[user_id] = (key, copy.deepcopy(out))
+        return out
+
+    def _recovery(self, user_id: int) -> dict:
         from rideengine.analysis import wellness
         with self.lock:
             metrics = [dict(r) for r in self.db.execute(

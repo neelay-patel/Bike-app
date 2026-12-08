@@ -554,3 +554,24 @@ def test_rides_and_recordings_are_stored_compressed_and_the_list_reads_briefs(en
     assert all(isinstance(r[0], bytes) for r in be.db.execute("SELECT data FROM recordings"))
     assert be.rides(uid, include_hidden=True) == listed
     assert be.compact() == {"recordings": 0, "rides": 2}   # a second run finds nothing left to compress
+
+
+def test_recovery_is_kept_until_its_readings_change(env):
+    """7 Dec 2026: one Today screen worked recovery out 10 times (about 4 s each on the host). It's now kept,
+    and worked out again as soon as a reading arrives."""
+    from unittest import mock
+    be, uid, _, _ = env
+
+    def add(i, value):
+        with be.lock:
+            be.db.execute("INSERT OR REPLACE INTO metrics (user_id, provider, external_id, kind, t, value, source, "
+                          "received_at) VALUES (?, 'apple_health', ?, 'resting_hr', ?, ?, 'apple_watch', 0)",
+                          (uid, f"r{i}", T0 - 86400 * i, value))
+    for i in range(1, 30):
+        add(i, 55)
+    with mock.patch.object(Backend, "_recovery", wraps=be._recovery) as work:
+        first = be.recovery(uid)
+        assert be.recovery(uid) == first and work.call_count == 1
+        add(0, 70)                                     # a new reading
+        be.recovery(uid)
+        assert work.call_count == 2
