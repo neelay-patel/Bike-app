@@ -224,6 +224,10 @@ def find_sets(power: list, paused: list, cad: list | None = None, hr: list | Non
             if same:
                 cur.append(e)
                 continue
+            # A small bump in the easy riding between efforts (7 Dec 2026: 34 s at 133 W between 1 min efforts at
+            # 230-270 W) isn't one of them and doesn't end the set: the next effort is judged from the last one.
+            if e["power"] < 0.75 * avg_w and e["b"] - e["a"] < med and gap < min(max(3.5 * med, 60), 600):
+                continue
             close(cur, groups)
         cur = [e]
     if cur:

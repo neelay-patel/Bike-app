@@ -817,8 +817,10 @@ def against(session: dict, w: dict, indoor: bool = False, feel: str | None = Non
     elif full:
         summary = "Every set done, some under the targets."
     else:
-        summary = "Part of the session: " + ", ".join(f"{r['done']} of {r['planned']} {r['set'].split(' ', 2)[2]}"
-                                                     for r in rows if r["done"] < r["planned"]) + "."
+        # "4 of the 6 hard efforts of 1 min", not "4 of 6 1 min hard" (7 Dec 2026: the numbers ran together).
+        summary = "Part of the session: " + ", ".join(
+            f"{r['done']} of the {r['planned']} {r['label']} efforts of {r['length']}"
+            for r in rows if r["done"] < r["planned"]) + "."
     # In a few words, for the ride card: "5 × 1 min and 5 × 30 s hard, as planned."
     short = None
     if hit:

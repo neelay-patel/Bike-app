@@ -77,3 +77,20 @@ def test_heart_rate_only_ride_has_no_structured_blocks():
     p = effort.phases(r)
     assert p["basis"] == "heart_rate" and all(f["kind"] != "structured" for f in p["phases"])
     assert p["lines"] and not p["pushes"]
+
+
+def test_a_small_bump_in_the_rest_does_not_split_a_set():
+    """7 Dec 2026: six 1 min efforts every 3 min, with a 34 s bump at about 135 W in one rest, were read as 4 × 1 min
+    and two loose efforts. The bump belongs to the easy riding; the set is all six."""
+    parts = [(12 * 60, 115, 92, 15)]
+    for i in range(6):
+        parts += [(60, 250, 106, 10)]
+        if i == 3:
+            parts += [(50, 100, 95, 8), (34, 140, 96, 6), (36, 100, 95, 8)]
+        elif i < 5:
+            parts += [(120, 100, 95, 8)]
+    parts += [(15 * 60, 105, 88, 15)]
+    p = effort.phases(trainer(T0, parts))
+    sets = p["sets"]
+    assert [(s["repeat"], s["seconds"], s["rest_s"]) for s in sets] == [(6, 60, 120)]
+    assert any(line.startswith("6 × 1 min hard") for line in p["lines"])

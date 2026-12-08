@@ -2674,10 +2674,24 @@ class Backend:
         for r in out["reps"]:
             m.append({"value": r["watts"], "unit": "W", "label": f"{r['name']} · {r['minutes']} min",
                       "at": r["a"], "span": [r["a"], r["b"]], "focus": "p"})
-        if ride.indoor and s.get("power_60s"):
-            m.append({"value": s["power_60s"], "unit": "W", "label": "Best minute", "at": None, "span": None, "focus": "p"})
-        if ride.indoor and s.get("power_1200s"):
-            m.append({"value": s["power_1200s"], "unit": "W", "label": "Best 20 min", "at": None, "span": None, "focus": "p"})
+        # Where the best minute and best 20 min were (7 Dec 2026: without a place, tapping them did nothing).
+        from rideengine.model import power_series
+        t0, watts = power_series(ride.samples)
+        csum = [0.0]
+        for w in watts:
+            csum.append(csum[-1] + w)
+
+        def best(d):
+            if d > len(watts):
+                return None
+            i = max(range(len(watts) - d + 1), key=lambda j: csum[j + d] - csum[j])
+            a = t0 - ride.start + i
+            return [at(a), max(at(a), at(a + d) - 1)]
+        for key, label, d in (("power_60s", "Best minute", 60), ("power_1200s", "Best 20 min", 1200)):
+            if ride.indoor and s.get(key):
+                span = best(d)
+                m.append({"value": s[key], "unit": "W", "label": label, "at": span[0] if span else None,
+                          "span": span, "focus": "p"})
         v, i = top("h")
         if v is not None:
             m.append({"value": round(s.get("max_hr") or v), "unit": "bpm", "label": "Peak heart rate", "at": i,

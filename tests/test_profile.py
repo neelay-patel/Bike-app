@@ -41,3 +41,22 @@ def test_worlds():
     assert world_at(43.9, -79.1) is None
     r = _ride(indoor=True)
     assert world_of(r) is None                                 # an indoor ride on real Ontario roads: no game
+
+
+def test_best_minute_and_twenty_minutes_say_where_they_were():
+    """7 Dec 2026: the ride page's "Best minute" and "Best 20 min" had no place in the ride, so tapping them did
+    nothing. They now carry the steps they span."""
+    from unittest import mock
+    from backend.service import Backend
+    t0 = 1_790_000_000.0
+    samples = [Sample(t=t0 + i, hr=140, cadence=90, power=320 if 1800 <= i < 1860 else 150) for i in range(3600)]
+    ride = Ride(start=t0, end=t0 + 3599, sport="cycling", indoor=True, samples=samples,
+                totals={"power_60s": 320, "power_1200s": 159}, provenance={"channel:power": "apple_watch"},
+                recordings=["x"])
+    with mock.patch.object(Backend, "ride", lambda self, u, i: ride):
+        out = Backend.__new__(Backend).ride_profile(1, "x")
+    m = {x["label"]: x for x in out["moments"]}
+    a, b = m["Best minute"]["span"]
+    assert 1800 <= out["t"][a] <= 1830 and out["t"][b] < 1860 and m["Best minute"]["at"] == a
+    a, b = m["Best 20 min"]["span"]
+    assert out["t"][a] <= 1800 and out["t"][b] >= 1830 and (b - a + 1) * out["step_s"] >= 1140
