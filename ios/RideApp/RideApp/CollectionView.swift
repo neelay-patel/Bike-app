@@ -306,6 +306,8 @@ struct EffortCollection: View {
     let showingHidden: Bool
     let folded: (RideSummary) -> (falseStarts: Int, parts: Int)
     let delete: (RideSummary) -> Void
+    /// Folds the collection back to its fan on You, from the top (7 Dec 2026: only the foot of it had a button).
+    var fold: (() -> Void)? = nil
     @Namespace private var zoom
     @AppStorage("efforts.asList") private var asList = false
     /// Groups opened or closed by hand (flipped from their default: only the latest is open).
@@ -364,12 +366,24 @@ struct EffortCollection: View {
                     }
                 }
                 Spacer()
-                if !showingHidden && model.collection != nil {
-                    Picker("Show as", selection: $asList) {
-                        Image(systemName: "square.grid.3x3.fill").tag(false).accessibilityLabel("Cards")
-                        Image(systemName: "list.bullet").tag(true).accessibilityLabel("List")
+                VStack(alignment: .trailing, spacing: 6) {
+                    if let fold {
+                        Button(action: fold) {
+                            HStack(spacing: 4) {
+                                Text("Fold").font(Theme.text(14, .medium))
+                                Image(systemName: "chevron.up").font(.system(size: 12, weight: .semibold))
+                            }
+                            .foregroundStyle(Theme.cobalt).frame(minHeight: 36)
+                        }
+                        .accessibilityLabel("Fold the collection")
                     }
-                    .pickerStyle(.segmented).frame(width: 100)
+                    if !showingHidden && model.collection != nil {
+                        Picker("Show as", selection: $asList) {
+                            Image(systemName: "square.grid.3x3.fill").tag(false).accessibilityLabel("Cards")
+                            Image(systemName: "list.bullet").tag(true).accessibilityLabel("List")
+                        }
+                        .pickerStyle(.segmented).frame(width: 100)
+                    }
                 }
             }
             .padding(.horizontal, 4)

@@ -13,6 +13,7 @@ struct YouView: View {
 
     var body: some View {
         NavigationStack {
+            ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     // No big title (20 Nov 2026): the rider card leads.
@@ -47,7 +48,13 @@ struct YouView: View {
                     }
                     // The trophy shelf (polish audit 09, 4 Dec 2026): your ride cards, fanned, then badges, bests and
                     // tallies. Who you are and how you're doing come first; what you've collected after.
-                    if !model.rides.isEmpty { YouCollection().padding(.top, 14) }
+                    if !model.rides.isEmpty {
+                        // Folding from the foot of a long collection brings you back to the fan (7 Dec 2026).
+                        YouCollection(onFold: {
+                            withAnimation(.snappy) { proxy.scrollTo("collection", anchor: .top) }
+                        })
+                        .id("collection").padding(.top, 14)
+                    }
                     if let c = model.collection, !c.badges.isEmpty {
                         SectionTitle("Badges")
                         Text("\(c.rider.badgesEarned) of \(c.rider.badgesTotal) earned: your latest, then the closest.")
@@ -79,6 +86,7 @@ struct YouView: View {
             .background(Theme.ground.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .refreshable { await model.refresh() }
+            }
         }
         .id(stack)
         .onChange(of: router.tab) { old, new in
@@ -103,7 +111,11 @@ struct YouView: View {
 /// list, with false starts behind a switch (as Efforts had it until 27 Nov 2026).
 struct YouCollection: View {
     @EnvironmentObject var model: AppModel
-    @AppStorage("you.collectionOpen") private var open = false
+    /// Called after folding, to bring the fan back into view.
+    var onFold: () -> Void = {}
+    /// Not kept between visits (7 Dec 2026): once opened it stayed open, and the fan was never seen again. You
+    /// rebuilds its page when you leave the tab, so the collection is folded each time you come back.
+    @State private var open = false
     @AppStorage("rides.showHidden") private var showHidden = false
     @State private var deleting: RideSummary?
 
@@ -120,7 +132,7 @@ struct YouCollection: View {
         VStack(alignment: .leading, spacing: 10) {
             if open {
                 EffortCollection(efforts: showHidden ? model.rides : efforts, showingHidden: showHidden,
-                                 folded: folded, delete: { deleting = $0 })
+                                 folded: folded, delete: { deleting = $0 }, fold: fold)
                 if hiddenCount > 0 {
                     Toggle(isOn: $showHidden) {
                         Text("Show \(hiddenCount) false starts and empty recordings")
@@ -128,7 +140,7 @@ struct YouCollection: View {
                     }
                     .tint(Theme.cobalt).padding(14).surfaceCard(radius: 16)
                 }
-                Button { withAnimation(.snappy) { open = false } } label: {
+                Button { fold() } label: {
                     Label("Fold the collection", systemImage: "chevron.up").font(Theme.text(14, .medium))
                         .foregroundStyle(Theme.cobalt).frame(maxWidth: .infinity, minHeight: 44)
                 }
@@ -162,6 +174,11 @@ struct YouCollection: View {
         } message: { ride in
             Text(DeleteRide.message(ride))
         }
+    }
+
+    private func fold() {
+        withAnimation(.snappy) { open = false }
+        onFold()
     }
 
     private var cardsById: [String: CollectionSummary.BinderCard] {
