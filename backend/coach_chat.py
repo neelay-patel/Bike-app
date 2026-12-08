@@ -43,6 +43,9 @@ WEEK_LIMIT_USD = 2.00
 MAX_ROUNDS = 10          # tool rounds per answer
 HISTORY = 12             # earlier messages of the conversation sent with each question
 MAX_ADVICE = 3           # advice being followed at once; a new one retires the oldest
+SETTLED_AFTER = 3        # "working" this many check-ins in a row: it's the rider's now, the coach stops checking
+STALLED_DAYS = 21        # still "not yet" this long after it was given: closed, with a nudge to ask what to change
+MAX_MEMORY = 20          # notes the coach keeps about the rider (each goes into every answer); the oldest goes
 MAX_CHARTS = 2
 
 SYSTEM = """You are the riding coach in Rohv, a cycling app. The rider can ask you anything about their riding. You
@@ -55,7 +58,8 @@ How to answer:
 - Most questions are asking for advice. Give advice like a good coach: ONE clear thing to do (not a list of tips),
   why, from their own numbers, and how to do it this week (which ride, what to aim for, what it should feel like).
 - When you give advice the engine can follow up on, record it with give_advice, choosing the measure that will show
-  whether it worked, and say you'll check back after their next rides. Only promise to check back when you've
+  whether it worked, and say you'll check back after their next rides. Write the whole answer (the advice itself,
+  not only that you saved it) in your last message, after every tool call. Only promise to check back when you've
   recorded it this way. Don't record small talk or one-off answers.
 - Keep it short: it's read on a phone. At most 100 words in two or three short paragraphs (a quick question gets
   two sentences). Pick the two or three numbers that make the point; leave the rest out. Plain text; **bold** for
@@ -845,6 +849,9 @@ class CoachChat:
         seen = [q["text"], context] + [m["content"] for m in history]
         started = time.time()
         text, tries = "", 0
+        # Words written alongside give_advice, show, propose_change or remember are part of the answer (7 Dec 2026:
+        # the advice was written with the give_advice call, then only "I've saved that advice" came after it).
+        alongside: list[str] = []
         client = self.coach.client()
         for _ in range(MAX_ROUNDS):
             try:
@@ -867,6 +874,10 @@ class CoachChat:
             if r.stop_reason == "pause_turn":
                 continue
             if uses:
+                if any(b.name in ("give_advice", "show", "propose_change", "remember") for b in uses):
+                    said = "".join(b.text for b in r.content if b.type == "text").strip()
+                    if said:
+                        alongside.append(said)
                 results = []
                 for b in uses:
                     try:
@@ -882,6 +893,9 @@ class CoachChat:
                     self._update(aid, progress="Looking at " + tools.looked[-1])
                 continue
             text = "".join(b.text for b in r.content if b.type == "text").strip()
+            # The earlier words lead, unless the last message already says them all (it's long enough to be an answer).
+            if alongside and len(text.split()) < 40:
+                text = "\n\n".join(alongside + ([text] if text else []))
             bad = check_answer(text, allowed_numbers(*seen, self._said(uid, aid)))
             if not bad:
                 break
@@ -920,8 +934,11 @@ class CoachChat:
             same = self.db.execute("SELECT id FROM coach_memory WHERE user_id = ? AND note = ?", (uid, note)).fetchone()
             if same:
                 return same["id"]
-            return self.db.execute("INSERT INTO coach_memory (user_id, note, at) VALUES (?, ?, ?)",
-                                   (uid, note, time.time())).lastrowid
+            nid = self.db.execute("INSERT INTO coach_memory (user_id, note, at) VALUES (?, ?, ?)",
+                                  (uid, note, time.time())).lastrowid
+            self.db.execute("DELETE FROM coach_memory WHERE user_id = ? AND id NOT IN (SELECT id FROM coach_memory "
+                            "WHERE user_id = ? ORDER BY id DESC LIMIT ?)", (uid, uid, MAX_MEMORY))
+            return nid
 
     def memory(self, uid: int) -> list[dict]:
         with self.lock:
@@ -935,8 +952,16 @@ class CoachChat:
     # -- advice and the follow-up ----------------------------------------------------------------------------
     def add_advice(self, uid: int, chat_id: int, data: dict) -> int:
         with self.lock:
-            live = self.db.execute("SELECT id FROM coach_advice WHERE user_id = ? AND status = 'open' ORDER BY id",
+            live = self.db.execute("SELECT id, data FROM coach_advice WHERE user_id = ? AND status = 'open' ORDER BY id",
                                    (uid,)).fetchall()
+            # Advice on the same measure for the same rides is the same thing followed: the new one replaces it
+            # (7 Dec 2026: "Shift down early on hard pushes" and "Shift down before each hard effort" both checked in
+            # after every ride).
+            same = [r for r in live if (lambda d: (d.get("measure"), d.get("kind"), d.get("where") or "any"))(
+                json.loads(r["data"])) == (data.get("measure"), data.get("kind"), data.get("where") or "any")]
+            for r in same:
+                self.db.execute("UPDATE coach_advice SET status = 'replaced' WHERE id = ?", (r["id"],))
+            live = [r for r in live if r not in same]
             for r in live[:max(0, len(live) - MAX_ADVICE + 1)]:
                 self.db.execute("UPDATE coach_advice SET status = 'replaced' WHERE id = ?", (r["id"],))
             return self.db.execute("INSERT INTO coach_advice (user_id, chat_id, data, status, at) VALUES (?, ?, ?, 'open', ?)",
@@ -989,7 +1014,7 @@ class CoachChat:
         if not rows:
             return []
         rider = rider or Rider(self.be, uid)
-        out = []
+        out, news = [], []
         for r in rows:
             d = json.loads(r["data"])
             view = {"id": r["id"], "title": d["title"], "do": d["do"], "why": d["why"],
@@ -997,8 +1022,14 @@ class CoachChat:
                     "baseline": d.get("baseline"), "since": d.get("since"), "closed": r["status"]}
             if r["status"] == "open":
                 view.update(self.follow_up(rider, d, r["at"]))
-                self._checked_in(uid, r, view)
+                said = self._check_in(r, d, view, rider)
+                if said:
+                    news.append((r["id"], said))
             out.append(view)
+        if news:
+            self._post_check_in(uid, news)
+        if not include_closed:
+            out = [v for v in out if v["closed"] == "open"]
         return out
 
     def advice_view(self, uid: int, aid: int) -> Optional[dict]:
@@ -1010,17 +1041,43 @@ class CoachChat:
         return {"id": r["id"], "title": d["title"], "do": d["do"], "measure": MEASURES[d["measure"]][0],
                 "status": r["status"]}
 
-    def _checked_in(self, uid: int, row, view: dict) -> None:
-        """After a new ride the advice applies to, the coach checks in, once per ride, in the conversation."""
+    def _check_in(self, row, d: dict, view: dict, rider: Rider) -> Optional[str]:
+        """After a new ride the advice applies to: what the coach says about it (None when there's nothing new), and
+        whether it's settled. Working SETTLED_AFTER check-ins in a row: it's the rider's now, and the coach stops
+        checking (done). Still not moving STALLED_DAYS after it was given: closed with a nudge (dropped). The numbers
+        the same as last time: nothing said (7 Dec 2026: monitoring that piled up, 20 of 34 messages)."""
         if not view.get("last_ride") or row["checked"] == view["last_ride"]:
-            return
-        with self.lock:
-            self.db.execute("UPDATE coach_advice SET checked = ? WHERE id = ?", (view["last_ride"], row["id"]))
+            return None
         lead = {"working": "It's working.", "not_yet": "Not moving yet.", "waiting": "First ride in."}[view["status"]]
-        more = {"working": " Keep doing it.", "not_yet": " Give it a few more rides, or ask me what to change.",
-                "waiting": ""}[view["status"]]
-        self._add(uid, "coach", f"Checking in on **{view['title']}**. {view['check']} {lead}{more}",
-                  {"advice": [row["id"]], "checkin": True})
+        status = "open"
+        streak = (d.get("working_streak", 0) + 1) if view["status"] == "working" else 0
+        age = (rider.c["today"] - datetime.fromtimestamp(row["at"], rider.tz).date()).days
+        if view["status"] == "working" and streak >= SETTLED_AFTER:
+            more, status = " That's a habit now, so I'll stop checking in on it.", "done"
+        elif view["status"] == "not_yet" and age >= STALLED_DAYS:
+            more, status = (f" Three weeks on it hasn't moved, so I'll stop checking in. Ask me what to change and "
+                            f"we'll try another way."), "dropped"
+        else:
+            more = {"working": " Keep doing it.", "not_yet": " Give it a few more rides, or ask me what to change.",
+                    "waiting": ""}[view["status"]]
+        line = f"{view['check']} {lead}{more}"
+        quiet = status == "open" and line == d.get("last_check")
+        d = {**d, "working_streak": streak, "last_check": line}
+        with self.lock:
+            self.db.execute("UPDATE coach_advice SET checked = ?, data = ?, status = ? WHERE id = ?",
+                            (view["last_ride"], json.dumps(d), status, row["id"]))
+        if status != "open":
+            view["closed"] = status
+        return None if quiet else f"**{view['title']}**: {line}"
+
+    def _post_check_in(self, uid: int, news: list) -> None:
+        """One message after a ride for everything being followed, not one each."""
+        if len(news) == 1:
+            title, line = news[0][1].split(": ", 1)
+            text = f"Checking in on {title}. {line}"
+        else:
+            text = "Checking in after your ride.\n\n" + "\n\n".join(said for _, said in news)
+        self._add(uid, "coach", text, {"advice": [aid for aid, _ in news], "checkin": True})
 
     # -- plan changes --------------------------------------------------------------------------------------------
     def check_change(self, uid: int, ch: dict) -> dict:

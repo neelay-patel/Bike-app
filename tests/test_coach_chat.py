@@ -189,3 +189,96 @@ def test_every_tool_and_measure_runs(env):
         for by in ("ride", "week", "month"):
             json.dumps(t.run("trend", {"measure": m, "by": by, "since": "2026-01-01"}))
     assert t.run("fitness", {})["power_zones_w"] is None or "Zone 2" in t.run("fitness", {})["power_zones_w"]
+
+
+def test_the_answer_written_with_the_advice_is_kept(env):
+    """7 Dec 2026: the coach wrote its advice alongside the give_advice call, then only "I've saved that advice" after
+    it; the rider saw the one line."""
+    advice = {"title": "Ride sweet spot at the top", "do": "Hold the top of the range in all three blocks.",
+              "why": "There's room to step up.", "measure": "best_20min", "want": "up", "kind": "steady"}
+    be, uid, client, fake = setup(env, [text("Yes: ride your next sweet spot at the top of its range, all three "
+                                             "blocks."), tool("give_advice", advice, 1)],
+                                  [text("I've saved that advice.")])
+    be.coach.set_allowed(uid, True)
+    ask(client, "Shouldn't my targets be harder?")
+    reply = [m for m in be.coach_chat.messages(uid) if m["role"] == "coach"][-1]
+    assert reply["text"].startswith("Yes: ride your next sweet spot") and reply["text"].endswith("I've saved that advice.")
+
+
+def test_the_same_advice_twice_is_followed_once_and_checkins_say_something_new(env):
+    be, uid, client, fake = setup(env)
+    be.coach.set_allowed(uid, True)
+    first = cc.Rider(be, uid).feats[0]
+    data = {"title": "Shift down early", "do": "Lighter gear first.", "why": "Cadence fell.", "measure": "avg_kmh",
+            "want": "down", "where": "any", "kind": None, "baseline": 90}
+    a1 = be.coach_chat.add_advice(uid, 0, data)
+    a2 = be.coach_chat.add_advice(uid, 0, {**data, "title": "Shift down before each effort"})
+    st = dict(be.db.execute("SELECT id, status FROM coach_advice WHERE user_id = ?", (uid,)).fetchall())
+    assert st[a1] == "replaced" and st[a2] == "open"
+    be.db.execute("UPDATE coach_advice SET at = ? WHERE id = ?", (first["start"], a2))
+    be.coach_chat.home(uid)
+    be.db.execute("UPDATE coach_advice SET checked = 'another' WHERE id = ?", (a2,))   # as if the ride's id changed
+    be.coach_chat.home(uid)
+    checkins = [m for m in be.coach_chat.messages(uid) if m["text"].startswith("Checking in")]
+    assert len(checkins) == 1
+
+
+def _new_ride(be, uid, aid):
+    """As if another ride came in since the last check-in."""
+    be.db.execute("UPDATE coach_advice SET checked = 'an-older-ride' WHERE id = ?", (aid,))
+
+
+def test_advice_that_keeps_working_settles_and_the_coach_stops_checking(env):
+    be, uid, client, fake = setup(env)
+    be.coach.set_allowed(uid, True)
+    first = cc.Rider(be, uid).feats[0]
+    data = {"title": "Easy rides easier", "do": "Keep it in zone 2.", "why": "Easy rides ran hard.",
+            "measure": "avg_kmh", "want": "down", "where": "any", "kind": None, "baseline": 90}
+    aid = be.coach_chat.add_advice(uid, 0, data)
+    be.db.execute("UPDATE coach_advice SET at = ? WHERE id = ?", (first["start"], aid))
+    be.coach_chat.home(uid)                                  # check-in 1: working
+    for k in range(2):                                       # 2 and 3: the same numbers, so said only at the end
+        _new_ride(be, uid, aid)
+        be.coach_chat.home(uid)
+    st = be.db.execute("SELECT status FROM coach_advice WHERE id = ?", (aid,)).fetchone()[0]
+    checkins = [m["text"] for m in be.coach_chat.messages(uid) if m["text"].startswith("Checking in")]
+    assert st == "done" and len(checkins) == 2 and "stop checking in" in checkins[-1]
+    _new_ride(be, uid, aid)
+    be.coach_chat.home(uid)
+    assert len([m for m in be.coach_chat.messages(uid) if m["text"].startswith("Checking in")]) == 2
+
+
+def test_advice_that_doesnt_move_closes_after_three_weeks(env):
+    be, uid, client, fake = setup(env)
+    be.coach.set_allowed(uid, True)
+    first = cc.Rider(be, uid).feats[0]
+    data = {"title": "Faster easy rides", "do": "x", "why": "y", "measure": "avg_kmh", "want": "up",
+            "where": "any", "kind": None, "baseline": 90}
+    aid = be.coach_chat.add_advice(uid, 0, data)
+    be.db.execute("UPDATE coach_advice SET at = ? WHERE id = ?", (first["start"], aid))   # months ago
+    be.coach_chat.home(uid)
+    st = be.db.execute("SELECT status FROM coach_advice WHERE id = ?", (aid,)).fetchone()[0]
+    last = [m["text"] for m in be.coach_chat.messages(uid) if m["text"].startswith("Checking in")][-1]
+    assert st == "dropped" and "Ask me what to change" in last
+
+
+def test_one_check_in_per_ride_for_everything_followed(env):
+    be, uid, client, fake = setup(env)
+    be.coach.set_allowed(uid, True)
+    first = cc.Rider(be, uid).feats[0]
+    a = be.coach_chat.add_advice(uid, 0, {"title": "Easy easier", "do": "x", "why": "y", "measure": "avg_kmh",
+                                          "want": "down", "where": "any", "kind": None, "baseline": 90})
+    b = be.coach_chat.add_advice(uid, 0, {"title": "More km", "do": "x", "why": "y", "measure": "km",
+                                          "want": "up", "where": "any", "kind": None, "baseline": 0.0})
+    be.db.execute("UPDATE coach_advice SET at = ? WHERE id IN (?, ?)", (first["start"], a, b))
+    be.coach_chat.home(uid)
+    checkins = [m for m in be.coach_chat.messages(uid) if m["text"].startswith("Checking in")]
+    assert len(checkins) == 1 and "**Easy easier**" in checkins[0]["text"] and "**More km**" in checkins[0]["text"]
+
+
+def test_the_coach_keeps_twenty_notes_at_most(env):
+    be, uid, client, fake = setup(env)
+    for k in range(25):
+        be.coach_chat.remember(uid, f"note {k}")
+    notes = [n["note"] for n in be.coach_chat.memory(uid)]
+    assert len(notes) == cc.MAX_MEMORY and notes[0] == "note 5" and notes[-1] == "note 24"

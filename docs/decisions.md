@@ -49,6 +49,23 @@ in CLAUDE.md; this is the background, for when a rule is questioned or a change 
   call from Opus 5.5 to Sonnet 5.5 (half the price; the advice held up on his data, 1-3 cents a question). Riders
   get daily and weekly coaching allowances shown as a share used with when they reset, like Claude's own usage
   meter, never in money; only questions count.
+- **The AI coach plans the week; the engine referees** (7 Dec 2026). Neelay felt the rules gave no sense of
+  building: the same sessions every week, flat in base, watts that only rose on an "easy" tap, long rides that never
+  grew. "Shouldn't the AI coach be able to optimise my training instead of us working this out?" So, for riders with
+  the coach on, Claude chooses this week's open sessions (workout, size, minutes, a one-line why) and the watts,
+  from six weeks of rides, how they felt and how each set went against its targets. `rideengine/analysis/coachplan.py`
+  checks every plan against hard limits (job work at most 20% past the most ridden lately, watts at most 5% a week and
+  15% above the estimate, the week's hours at most 10% over, no extra hard sessions or hard days back to back, an
+  easier week stays easy, no step up when recovery is strained or the last ride wrecked or hurt, group rides stay
+  group rides). A plan that breaks a limit goes back once with what it broke; then the rules' week stands. The rules
+  stay the fallback whenever the coach is off. Rønnestad's 30/15s joined the library the same day (punch: ridden at
+  121-150% of the hour's power the engine reads them as punch). About 2 cents a plan, a few a week.
+- **The coach's follow-ups don't pile up** (7 Dec 2026: 20 of Neelay's 34 chat messages were check-ins). One
+  check-in per ride for everything followed; nothing said when the numbers haven't changed; advice working three
+  check-ins in a row is a habit, so the coach stops checking (done); advice not moving after three weeks closes with
+  a nudge to ask what to change; new advice on the same measure replaces the old; at most 20 notes kept about the
+  rider. And the answer written alongside saving advice stays in the reply (it was lost, leaving "I've saved that
+  advice").
 - **Recovery data goes to the AI coach** (24 Nov 2026, reversing 21 Nov): HRV, resting heart rate, Cardio Recovery
   and VO2 max, for the rider's own coaching only, under the personal-use setting (other riders agree first). Still
   never shown to other people, never on a shared card. Cadence (indoors, from the KICKR) is part of the guidance too.
