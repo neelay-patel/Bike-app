@@ -1198,16 +1198,19 @@ class Backend:
             w = self._reviewed(plan, w)
             w = {**w, "sessions": [self._grow(s, w["phase"], score, last) if s["date"] >= plan["grow_from"] else s
                                    for s in w["sessions"]]}
-            counted = self._count_week(c, w, moved)
             replan = None
             ws = date.fromisoformat(w["week_start"])
-            if ws <= today < ws + timedelta(days=7) and self.coach.allowed(user_id):
-                # The coach plans this week (rideengine/analysis/coachplan.py); the rules' week stands until it
-                # has, and whenever a plan breaks a limit.
-                coached = self._coach_week(user_id, c, plan, w, counted, feels, weeks, moved)
-                if coached is not w:
-                    w = coached
-                    counted = self._count_week(c, w, moved)
+            # One week, the one the rider sees (9 Dec 2026): this week is saved as shown, rides count against it,
+            # and only its unridden sessions take new proposals (the coach's, else the rules'). A week that's over
+            # reads as it was last shown; weeks ahead are the rules' preview.
+            if ws <= today < ws + timedelta(days=7):
+                w, counted = self._settle_week(user_id, c, plan, w, moved, feels, weeks)
+            else:
+                if ws + timedelta(days=7) <= today:
+                    kept = self._shown_week(user_id, w["week_start"])
+                    if kept:
+                        w = {**w, "sessions": [kept.get(s["id"], s) for s in w["sessions"]]}
+                counted = self._count_week(c, w, moved)
             self._learn(w, counted, done, feels, today, score, last)
             if ws <= today < ws + timedelta(days=7):
                 w, replan = self._replan(user_id, c, w, counted, done)
@@ -1403,23 +1406,61 @@ class Backend:
             facts["today"] = today.isoformat()
         return facts
 
+    def _shown_week(self, user_id: int, week_start: str) -> dict:
+        """The week as it was last shown: {session_id: session}, or {} before it was ever saved."""
+        with self.lock:
+            row = self.db.execute("SELECT data FROM plan_weeks WHERE user_id = ? AND week_start = ?",
+                                  (user_id, week_start)).fetchone()
+        return json.loads(db.unpack(row["data"])) if row else {}
+
+    def _settle_week(self, user_id: int, c: dict, plan: dict, rules: dict, moved: dict, feels: dict,
+                     view_weeks: list) -> tuple[dict, dict]:
+        """This week as the rider sees it, and its rides counted against it. Rides count against the week as it was
+        last shown (what the app and the Watch had); a session a ride counts for, in full or in part, keeps that
+        version for good; the rest take the coach's plan when it's on and within the limits, else the rules'. The
+        result is saved as the week shown. (9 Dec 2026: with the coach's sessions laid over the rules' week, a ride
+        was counted against the rules' version, the coach's threshold looked unridden, and the coach re-planned it
+        under the rider.)"""
+        ws = rules["week_start"]
+        saved = self._shown_week(user_id, ws)
+        coach_on = self.coach.allowed(user_id)
+        stored = ((plan.get("coach") or {}).get(ws) or {}) if coach_on else {}
+        entries = stored.get("sessions") or {}
+        # Before the week was ever saved (or for a session new to it): what the proposals would have shown.
+        first = self._apply_coach(rules, entries, stored) if entries else rules
+        base = {**rules, "sessions": [saved.get(r["id"]) or f for r, f in zip(rules["sessions"], first["sessions"])]}
+        counted = self._count_week(c, base, moved)
+        busy = set(counted["counted"]) | set(counted["progress"])
+        valid = {}
+        if coach_on:
+            # The coach plans from the ridden sessions as ridden and the open ones as the rules have them.
+            seen = {**rules, "sessions": [b if b["id"] in busy else r
+                                          for r, b in zip(rules["sessions"], base["sessions"])]}
+            valid = self._coach_week(user_id, c, plan, seen, counted, feels, view_weeks)
+        offer = self._apply_coach(rules, valid, stored) if valid else rules
+        week = {**rules, "sessions": [b if b["id"] in busy else o for b, o in zip(base["sessions"], offer["sessions"])]}
+        if coach_on and stored.get("week_note"):
+            week["coach_note"] = stored["week_note"]
+        now = {s["id"]: s for s in week["sessions"]}
+        if json.dumps(now, sort_keys=True) != json.dumps(saved, sort_keys=True):
+            with self.lock:
+                self.db.execute("INSERT INTO plan_weeks (user_id, week_start, data, at) VALUES (?, ?, ?, ?) "
+                                "ON CONFLICT (user_id, week_start) DO UPDATE SET data = excluded.data, at = excluded.at",
+                                (user_id, ws, db.pack(json.dumps(now)), db.now()))
+        if any(json.dumps(o, sort_keys=True) != json.dumps(b, sort_keys=True)
+               for o, b in zip(week["sessions"], base["sessions"])):
+            counted = self._count_week(c, week, moved)
+        return week, counted
+
     def _coach_week(self, user_id: int, c: dict, plan: dict, w: dict, counted: dict, feels: dict,
-                    view_weeks: list, moved: Optional[dict] = None) -> dict:
-        """This week as the coach planned it: its stored sizes on the sessions, and a new plan asked for (in the
-        background) when the facts have changed. Returns `w` itself when nothing applies."""
+                    view_weeks: list) -> dict:
+        """The coach's stored entries for this week's open sessions that still pass the referee, and a new plan
+        asked for (in the background) when the facts have changed. `w` has the ridden sessions as ridden and the
+        open ones as the rules have them; `counted` is against the week as shown."""
         from rideengine.analysis import coachplan as cp
         ws = w["week_start"]
         stored = ((plan.get("coach") or {}).get(ws) or {})
         entries = stored.get("sessions") or {}
-        if entries:
-            # A ride counts as the session the rider was shown, which may be the coach's version and not the
-            # rules': counted against either, the session is ridden, so it's never planned again under the rider
-            # (9 Dec 2026: a threshold 3 × 9 ridden from the Watch was counted only against the rules' sweet spot,
-            # looked open, and the coach re-planned it as sweet spot 3 × 14 after the ride).
-            shown = self._count_week(c, self._apply_coach(w, entries, stored), moved or {})
-            counted = {**counted, "counted": {**counted["counted"], **shown["counted"]},
-                       "progress": {k: v for k, v in {**counted["progress"], **shown["progress"]}.items()
-                                    if k not in shown["counted"] and k not in counted["counted"]}}
         ctx = self._coach_ctx(user_id, c, plan, w, counted, feels)
         open_ids = {s["id"] for s in ctx["open"]}
         # A stored plan is checked again against today's week (the days left change): if its open sessions no longer
@@ -1445,9 +1486,7 @@ class Backend:
                 self.db.execute("UPDATE plans SET data = ? WHERE plan_id = ?", (json.dumps(data), plan_id))
 
         self.coach.plan_week(user_id, ws, facts, lambda d: cp.check(d, ctx), store)
-        if not entries:
-            return w
-        return self._apply_coach(w, entries, stored)
+        return {sid: e for sid, e in entries.items() if sid in open_ids}
 
     @staticmethod
     def _apply_coach(w: dict, entries: dict, stored: dict) -> dict:

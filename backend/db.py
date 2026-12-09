@@ -272,6 +272,15 @@ CREATE TABLE IF NOT EXISTS insight_state (
 );
 
 -- The week as it was last laid out (train.plan_today: days, leftovers, sessions let go), to tell what changed.
+-- The week as the rider was shown it (service._settle_week): rides count against it, and a session a ride counts
+-- for keeps its version for good. {session_id: session}, compressed.
+CREATE TABLE IF NOT EXISTS plan_weeks (
+    user_id       INTEGER NOT NULL REFERENCES users(id),
+    week_start    TEXT NOT NULL,
+    data          BLOB NOT NULL,
+    at            REAL NOT NULL,
+    PRIMARY KEY (user_id, week_start)
+);
 CREATE TABLE IF NOT EXISTS plan_snapshots (
     user_id       INTEGER NOT NULL REFERENCES users(id),
     week_start    TEXT NOT NULL,

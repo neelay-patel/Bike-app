@@ -177,23 +177,32 @@ def test_a_30_15_ride_reads_as_sets_and_against_its_session():
 
 def test_a_session_ridden_as_the_coach_planned_it_is_never_planned_again(env, monkeypatch):
     """9 Dec 2026: the Watch had the coach's threshold 3 × 9; the ride counted only against the rules' sweet spot,
-    so the session looked open and the coach re-planned it under the rider as sweet spot 3 × 14."""
+    so the session looked open and the coach re-planned it under the rider as sweet spot 3 × 14. Now the week is
+    one week, as shown: the ride counts against what was shown, and that session keeps it."""
+    from backend import db
+    from rideengine.analysis import coachplan as cp
     be, uid, client, _ = env
     ride_with_note(be, uid, client)
-    view = be.plan_view(uid)
+    view = be.plan_view(uid)                                   # the week is saved as shown
     today = be._plan_context(uid)["today"]
     week = be._this_week(view, today)
     target = next(s for s in week["sessions"] if not s.get("off_bike") and s["status"] in ("upcoming", "today")
                   and s["kind"] != "threshold")
     ws = week["week_start"]
+    saved = be._shown_week(uid, ws)
+    assert target["id"] in saved
+    # The coach made it a threshold session, and that's what the app and the Watch showed.
     mine = {"id": target["id"], "kind": "threshold", "level": 0.25, "minutes": 60, "why": "Something new."}
     row = be.db.execute("SELECT plan_id, data FROM plans WHERE user_id = ? AND active = 1", (uid,)).fetchone()
     data = json.loads(row["data"])
     data["coach"] = {ws: {"sessions": {target["id"]: mine}, "aim_watts": 0, "week_note": "", "at": time.time()}}
     be.db.execute("UPDATE plans SET data = ? WHERE plan_id = ?", (json.dumps(data), row["plan_id"]))
+    saved[target["id"]] = cp.apply(saved[target["id"]], mine)
+    be.db.execute("UPDATE plan_weeks SET data = ? WHERE user_id = ? AND week_start = ?",
+                  (db.pack(json.dumps(saved)), uid, ws))
     real = be._count_week
 
-    def count(c, w, moved):   # the ride matches the coach's threshold, not the rules' session
+    def count(c, w, moved):   # the ride matches the threshold it was shown, not the rules' session
         out = real(c, w, moved)
         s = next((x for x in w["sessions"] if x["id"] == target["id"]), None)
         if s and s["kind"] == "threshold":
@@ -213,5 +222,28 @@ def test_a_session_ridden_as_the_coach_planned_it_is_never_planned_again(env, mo
     facts = json.loads(fake.calls[0]["messages"][0]["content"].split("\n", 1)[1])
     assert target["id"] not in [s["id"] for s in facts["open_sessions_as_the_rules_have_them"]]
     assert target["id"] in [s["id"] for s in facts["this_week_done_or_started"]]
-    stored = json.loads(be.db.execute("SELECT data FROM plans WHERE plan_id = ?", (row["plan_id"],)).fetchone()[0])
-    assert stored["coach"][ws]["sessions"][target["id"]]["kind"] == "threshold"   # what was ridden stays
+    # Whatever the coach says now, the ridden session stays as ridden, in the view and in the saved week.
+    s = next(x for x in be._this_week(be.plan_view(uid), today)["sessions"] if x["id"] == target["id"])
+    assert s["kind"] == "threshold" and s["status"] == "done"
+    assert be._shown_week(uid, ws)[target["id"]]["kind"] == "threshold"
+
+
+def test_open_sessions_follow_the_proposals_and_ridden_ones_never_do(env):
+    """The coach off: open sessions are the rules'; its earlier entries stay only on what was ridden."""
+    be, uid, client, _ = env
+    ride_with_note(be, uid, client)
+    view = be.plan_view(uid)
+    today = be._plan_context(uid)["today"]
+    week = be._this_week(view, today)
+    ws = week["week_start"]
+    open_ = [s for s in week["sessions"] if not s.get("off_bike") and s["status"] in ("upcoming", "today")]
+    assert open_
+    # A session nobody rode, changed in the saved week (say by a coach since turned off): it follows the rules again.
+    from backend import db
+    saved = be._shown_week(uid, ws)
+    saved[open_[0]["id"]] = {**saved[open_[0]["id"]], "title": "Something old"}
+    be.db.execute("UPDATE plan_weeks SET data = ? WHERE user_id = ? AND week_start = ?",
+                  (db.pack(json.dumps(saved)), uid, ws))
+    s = next(x for x in be._this_week(be.plan_view(uid), today)["sessions"] if x["id"] == open_[0]["id"])
+    assert s["title"] == open_[0]["title"]
+    assert be._shown_week(uid, ws)[open_[0]["id"]]["title"] == open_[0]["title"]

@@ -60,6 +60,12 @@ in CLAUDE.md; this is the background, for when a rule is questioned or a change 
   group rides). A plan that breaks a limit goes back once with what it broke; then the rules' week stands. The rules
   stay the fallback whenever the coach is off. Rønnestad's 30/15s joined the library the same day (punch: ridden at
   121-150% of the hour's power the engine reads them as punch). About 2 cents a plan, a few a week.
+- **One week, the one you see** (9 Dec 2026). The coach's sessions were laid over the rules' week each time it was
+  shown, and every part (counting rides, the Watch, the page, re-planning) had to read both layers. One didn't: a
+  threshold 3 × 9 ridden exactly as the Watch had it was counted against the rules' sweet spot, looked unridden, and
+  the coach re-planned it as sweet spot 3 × 14 after the ride. Neelay asked whether the two layers could go. Now the
+  week is saved as shown and is the only week: rides count against it, a ridden session never changes, and the rules
+  and the coach only propose for what's still unridden. The rules stay the fallback.
 - **The coach's follow-ups don't pile up** (7 Dec 2026: 20 of Neelay's 34 chat messages were check-ins). One
   check-in per ride for everything followed; nothing said when the numbers haven't changed; advice working three
   check-ins in a row is a habit, so the coach stops checking (done); advice not moving after three weeks closes with

@@ -171,6 +171,13 @@ Neelay's call: use the term **zone 2**, the one zone name every rider knows; pla
   and no step up when recovery is strained or the last ride was wrecked or hurt. A plan that breaks one goes back
   once with what it broke; then the rules stand. Planned again only when the facts change (a ride, a tap, recovery's
   word, a new week), in the background, and warmed hourly so Monday's week is ready.
+- **One week, the one you see** (9 Dec 2026, `service._settle_week`, table `plan_weeks`): this week is saved as it
+  was shown, and rides count against that saved week (what the app and the Watch had). A session a ride counts for,
+  in full or in part, keeps that version for good. Only unridden sessions take new proposals: the coach's when it's
+  on and its plan passes the referee, else the rules'. A week that's over reads as it was last shown; weeks ahead are
+  the rules' preview. (Before, the coach's sessions were laid over the rules' week each time, a ride was counted
+  against the rules' version, and on 9 Dec a threshold 3 × 9 ridden from the Watch looked unridden and was
+  re-planned as sweet spot 3 × 14 after the ride.)
 - **Explains**: the ride's story, why today's suggestion, the weekly review, "why?" on anything.
 - **Never**: counts a ride, makes up or changes a number, crosses a limit, gives medical advice, or sees recovery
   numbers.
