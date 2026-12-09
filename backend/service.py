@@ -1204,7 +1204,7 @@ class Backend:
             if ws <= today < ws + timedelta(days=7) and self.coach.allowed(user_id):
                 # The coach plans this week (rideengine/analysis/coachplan.py); the rules' week stands until it
                 # has, and whenever a plan breaks a limit.
-                coached = self._coach_week(user_id, c, plan, w, counted, feels, weeks)
+                coached = self._coach_week(user_id, c, plan, w, counted, feels, weeks, moved)
                 if coached is not w:
                     w = coached
                     counted = self._count_week(c, w, moved)
@@ -1404,13 +1404,22 @@ class Backend:
         return facts
 
     def _coach_week(self, user_id: int, c: dict, plan: dict, w: dict, counted: dict, feels: dict,
-                    view_weeks: list) -> dict:
+                    view_weeks: list, moved: Optional[dict] = None) -> dict:
         """This week as the coach planned it: its stored sizes on the sessions, and a new plan asked for (in the
         background) when the facts have changed. Returns `w` itself when nothing applies."""
         from rideengine.analysis import coachplan as cp
         ws = w["week_start"]
         stored = ((plan.get("coach") or {}).get(ws) or {})
         entries = stored.get("sessions") or {}
+        if entries:
+            # A ride counts as the session the rider was shown, which may be the coach's version and not the
+            # rules': counted against either, the session is ridden, so it's never planned again under the rider
+            # (9 Dec 2026: a threshold 3 × 9 ridden from the Watch was counted only against the rules' sweet spot,
+            # looked open, and the coach re-planned it as sweet spot 3 × 14 after the ride).
+            shown = self._count_week(c, self._apply_coach(w, entries, stored), moved or {})
+            counted = {**counted, "counted": {**counted["counted"], **shown["counted"]},
+                       "progress": {k: v for k, v in {**counted["progress"], **shown["progress"]}.items()
+                                    if k not in shown["counted"] and k not in counted["counted"]}}
         ctx = self._coach_ctx(user_id, c, plan, w, counted, feels)
         open_ids = {s["id"] for s in ctx["open"]}
         # A stored plan is checked again against today's week (the days left change): if its open sessions no longer
@@ -1438,6 +1447,12 @@ class Backend:
         self.coach.plan_week(user_id, ws, facts, lambda d: cp.check(d, ctx), store)
         if not entries:
             return w
+        return self._apply_coach(w, entries, stored)
+
+    @staticmethod
+    def _apply_coach(w: dict, entries: dict, stored: dict) -> dict:
+        """The week with the coach's stored entries on its sessions, each saying how it changed."""
+        from rideengine.analysis import coachplan as cp
         rules = {s["id"]: s for s in w["sessions"]}
         sessions = []
         for s in w["sessions"]:

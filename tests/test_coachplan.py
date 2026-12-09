@@ -173,3 +173,45 @@ def test_a_30_15_ride_reads_as_sets_and_against_its_session():
     assert a["summary"] == "Ridden as planned." and [r["done"] for r in a["sets"]] == [13, 13, 13]
     # Over-unders, a set of sets too, no longer trip the grader.
     assert train.against(p.targets(p.workout("over_unders", 0.0, 60, True), 200, None), w) is not None
+
+
+def test_a_session_ridden_as_the_coach_planned_it_is_never_planned_again(env, monkeypatch):
+    """9 Dec 2026: the Watch had the coach's threshold 3 × 9; the ride counted only against the rules' sweet spot,
+    so the session looked open and the coach re-planned it under the rider as sweet spot 3 × 14."""
+    be, uid, client, _ = env
+    ride_with_note(be, uid, client)
+    view = be.plan_view(uid)
+    today = be._plan_context(uid)["today"]
+    week = be._this_week(view, today)
+    target = next(s for s in week["sessions"] if not s.get("off_bike") and s["status"] in ("upcoming", "today")
+                  and s["kind"] != "threshold")
+    ws = week["week_start"]
+    mine = {"id": target["id"], "kind": "threshold", "level": 0.25, "minutes": 60, "why": "Something new."}
+    row = be.db.execute("SELECT plan_id, data FROM plans WHERE user_id = ? AND active = 1", (uid,)).fetchone()
+    data = json.loads(row["data"])
+    data["coach"] = {ws: {"sessions": {target["id"]: mine}, "aim_watts": 0, "week_note": "", "at": time.time()}}
+    be.db.execute("UPDATE plans SET data = ? WHERE plan_id = ?", (json.dumps(data), row["plan_id"]))
+    real = be._count_week
+
+    def count(c, w, moved):   # the ride matches the coach's threshold, not the rules' session
+        out = real(c, w, moved)
+        s = next((x for x in w["sessions"] if x["id"] == target["id"]), None)
+        if s and s["kind"] == "threshold":
+            out["counted"][target["id"]] = {"ride_id": "r-test", "rides": [], "date": today.isoformat(), "start": 0,
+                                            "kind": "threshold", "kind_title": "Threshold", "reason": "3 × 9 min",
+                                            "fit": None}
+        return out
+    monkeypatch.setattr(be, "_count_week", count)
+    reply = {"sessions": [{**mine, "kind": "steady", "level": 0.5, "minutes": 75, "why": "Sweet spot instead."}],
+             "aim_watts": 0, "week_note": "Re-planned."}
+    fake = FakePlanner([reply, reply])
+    be.coach._client = fake
+    be.coach.set_allowed(uid, True)
+    be.plan_view(uid)
+    _wait_for(be, uid, f"plan:{ws}")
+    time.sleep(0.2)
+    facts = json.loads(fake.calls[0]["messages"][0]["content"].split("\n", 1)[1])
+    assert target["id"] not in [s["id"] for s in facts["open_sessions_as_the_rules_have_them"]]
+    assert target["id"] in [s["id"] for s in facts["this_week_done_or_started"]]
+    stored = json.loads(be.db.execute("SELECT data FROM plans WHERE plan_id = ?", (row["plan_id"],)).fetchone()[0])
+    assert stored["coach"][ws]["sessions"][target["id"]]["kind"] == "threshold"   # what was ridden stays
