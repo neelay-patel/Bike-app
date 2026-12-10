@@ -2110,6 +2110,32 @@ class Backend:
             return None
         return {**s, "guide": {**td.guide(s), "feel": _feel(s)}}
 
+    SETTLE_S = 2 * 3600      # how long the after-ride note waits for the rider's other devices' copies
+
+    def _still_arriving(self, user_id: int, ride_id: str, now_ts: float) -> bool:
+        """True while a ride that ended under SETTLE_S ago lacks a device the rider's recent rides nearly always
+        have (the Watch, say). The after-ride note waits for it: on 10 Dec 2026 Garmin's copy of a Zwift ride came
+        first, without heart rate or the Watch workout it was ridden as, so the note said "extra riding" for a
+        ride that counted as Zone 2 once the Watch's copy came 30 minutes later."""
+        from collections import Counter
+        with self.lock:
+            ride = self.db.execute("SELECT start_t, end_t FROM rides WHERE user_id = ? AND ride_id = ?",
+                                   (user_id, ride_id)).fetchone()
+            if ride is None or now_ts - ride["end_t"] > self.SETTLE_S:
+                return False
+            recent = self.db.execute("SELECT start_t, end_t FROM rides WHERE user_id = ? AND end_t <= ? "
+                                     "ORDER BY start_t DESC LIMIT 10", (user_id, ride["start_t"])).fetchall()
+            if len(recent) < 3:
+                return False
+            recs = self.db.execute("SELECT source, start_t, end_t FROM recordings WHERE user_id = ? AND end_t > ? "
+                                   "AND start_t < ?", (user_id, recent[-1]["start_t"], ride["end_t"])).fetchall()
+
+        def sources(r) -> set:
+            return {x["source"] for x in recs if x["start_t"] < r["end_t"] and x["end_t"] > r["start_t"]}
+        seen = Counter(s for r in recent for s in sources(r))
+        usual = {s for s, n in seen.items() if n >= 0.8 * len(recent)}
+        return bool(usual - sources(ride))
+
     BRIEF_AT = (6, 0)        # the morning brief's default time, the rider's local time: riders go out early
 
     def _brief_at(self, user_id: int) -> tuple[int, int]:
@@ -2145,7 +2171,7 @@ class Backend:
 
         # After each ride of today and yesterday (older news, like "your best yet", may no longer be true).
         for r in sorted(self._recent_kinds(c, days=1), key=lambda r: r["date"], reverse=True):
-            if (r.get("minutes") or 0) < 15:
+            if (r.get("minutes") or 0) < 15 or self._still_arriving(user_id, r["ride_id"], now.timestamp()):
                 continue
             n = self.train_ride_note(user_id, r["ride_id"], _today=t if r["date"] == today else {})
             if n is None:

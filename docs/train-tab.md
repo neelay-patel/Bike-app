@@ -22,7 +22,10 @@ a rest day (rest, big; why rest matters; on Sundays a card to the week's review)
 **The plan ahead** (phases to 1 May, four weeks of likely days) → a week → **The week, matched** → a session's
 detail; "Tell your coach…" → **Talk**. Notifications open the right screen: after a ride → **After a ride**; rest
 day and morning brief → Today; Sunday → **Sunday review**. After a ride its note also sits at the top of Today until
-"How did it feel?" is answered, and the ride's screen in Efforts says what it counted as.
+"How did it feel?" is answered, and the ride's screen in Efforts says what it counted as. The after-ride
+notification waits (up to two hours) while a device the rider's recent rides nearly always have hasn't sent its copy
+yet: on 10 Dec 2026 Garmin's copy of a Zwift ride came first, without the Watch workout it was ridden as, and the
+note said "Extra riding" for a ride that counted as Zone 2 half an hour later.
 
 **Days:** sessions sit on the rider's usual days as a guide (the calendar), but any ride can fill any session, and
 Today always shows the best next session from what's left, recovery and the days remaining.

@@ -480,3 +480,33 @@ def test_a_big_change_waits_for_the_rider_and_stays_on_the_review(env, monkeypat
     # The rule no longer fires (next week is easy now), but the decision stays on the review.
     assert [x["status"] for x in r["proposals"] if x["type"] == "ease"] == ["accepted"]
     assert client.post(f"/v1/train/review/proposals/{p['id']}", json={"accept": True}).status_code == 409
+
+
+def test_the_after_ride_note_waits_for_the_riders_usual_devices(env):
+    """10 Dec 2026: Garmin's copy of a Zwift ride came first, without the heart rate and the Watch workout it was
+    ridden as, and the note said "extra riding". A ride missing a device the rider's recent rides nearly always
+    have waits for it, up to two hours after the ride."""
+    be, uid, _, _ = env
+    db = be.db
+
+    def ride(start, sources):
+        db.execute("INSERT INTO rides (user_id, ride_id, start_t, end_t, data) VALUES (?, ?, ?, ?, '')",
+                   (uid, str(start), start, start + 3600))
+        for s in sources:
+            db.execute("INSERT INTO recordings (user_id, provider, external_id, source, start_t, end_t, data, "
+                       "received_at) VALUES (?, ?, ?, ?, ?, ?, '', 0)", (uid, s, f"{s}-{start}", s, start + 2,
+                                                                         start + 3590))
+    day = 86400
+    for i in range(5):
+        ride(1_000_000 + i * day, ["garmin", "apple_watch"])
+    today = 1_000_000 + 6 * day
+    ride(today, ["garmin"])
+    end = today + 3600
+    assert be._still_arriving(uid, str(today), end + 600)                  # the Watch's copy is still to come
+    assert not be._still_arriving(uid, str(today), end + be.SETTLE_S + 1)  # waited long enough: say it
+    db.execute("INSERT INTO recordings (user_id, provider, external_id, source, start_t, end_t, data, received_at) "
+               "VALUES (?, 'apple_health', 'w', 'apple_watch', ?, ?, '', 0)", (uid, today + 3, end - 30))
+    assert not be._still_arriving(uid, str(today), end + 600)              # it came: say it now
+    # A ride already holding every usual device's copy never waits, whatever else it has.
+    ride(today + day, ["garmin", "apple_watch", "wahoo"])
+    assert not be._still_arriving(uid, str(today + day), today + day + 4000)

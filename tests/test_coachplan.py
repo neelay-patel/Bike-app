@@ -2,7 +2,7 @@
 fake Claude, no network, no key, no personal data."""
 import json
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
 from rideengine.analysis import coachplan as cp
@@ -105,7 +105,17 @@ def _wait_for(be, uid, key, s=5.0):
     return None
 
 
-def test_the_coach_plans_the_week_and_the_plan_shows_it(env):
+class _Monday(datetime):
+    """Monday of this week, 7 am: from Thursday on a synthetic week can have no session left the coach may reshape."""
+    @classmethod
+    def now(cls, tz=None):
+        real = datetime.now(tz)
+        return real.replace(hour=7, minute=0) - timedelta(days=real.weekday())
+
+
+def test_the_coach_plans_the_week_and_the_plan_shows_it(env, monkeypatch):
+    import backend.service
+    monkeypatch.setattr(backend.service, "datetime", _Monday)
     be, uid, client, _ = env
     ride_with_note(be, uid, client)
     view = be.plan_view(uid)                                   # the coach off: the rules' week
