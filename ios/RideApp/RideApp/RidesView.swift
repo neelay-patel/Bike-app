@@ -14,6 +14,8 @@ struct RidesView: View {
     @State private var freshSince: Double = 0
     /// New rides to celebrate on the way in (those after this time): the tallies slide up and count on.
     @State private var celebrateSince: Double?
+    /// The new rides' biggest moment played full screen first (13 Dec 2026): the card then rises quietly.
+    @State private var quietCard = false
     /// Only rides that arrive while you're looking at Efforts count as seen (not while you're on another tab
     /// or a ride's screen): otherwise they'd be marked seen, and celebrated, out of sight.
     @State private var onScreen = false
@@ -85,12 +87,12 @@ struct RidesView: View {
             }
             .background(Theme.ground.ignoresSafeArea())
             .overlay(alignment: .bottom) {
-                if !arrived.isEmpty, let you = model.you {
+                if !arrived.isEmpty, model.bigMoment == nil, let you = model.you {
                     NewRideMoment(rides: arrived, you: you,
                                   badges: arrived.flatMap { model.badgesEarned(on: $0.rideId) },
                                   prs: arrived.flatMap { model.prsSet(on: $0.rideId) },
                                   levels: arrived.flatMap { model.levelsPassed(on: $0.rideId) },
-                                  wins: arrived.flatMap { model.winsOn($0.rideId) }) {
+                                  wins: arrived.flatMap { model.winsOn($0.rideId) }, quiet: quietCard) {
                         withAnimation(.spring(response: 0.45, dampingFraction: 0.9)) { celebrateSince = nil }
                     }
                     .padding(.horizontal, 12).padding(.bottom, 8)
@@ -148,6 +150,13 @@ struct RidesView: View {
         seenUntil = latest
         Task {
             try? await Task.sleep(for: .milliseconds(700))   // after the new card has landed
+            // The biggest thing they earned plays over everything first, once; then the card rises.
+            let new = efforts.filter { $0.summary.start > since }
+            let moment = BigMoment.pick(wins: new.flatMap { model.winsOn($0.rideId) },
+                                        badges: new.flatMap { model.badgesEarned(on: $0.rideId) },
+                                        prs: new.flatMap { model.prsSet(on: $0.rideId) })
+            quietCard = moment != nil
+            if let moment { model.bigMoment = moment }
             withAnimation(.spring(response: 0.55, dampingFraction: 0.82)) { celebrateSince = since }
         }
     }

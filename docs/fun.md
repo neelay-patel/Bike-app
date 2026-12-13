@@ -69,6 +69,21 @@ The goal's numbers moving is the biggest news a ride can carry, so it gets the e
 - The goal and fitness stay in You; Efforts has the collection and "Every ride adds up" (moved back from You,
   12 Dec 2026).
 
+## Bigger moments (13 Dec 2026, `Celebrations.swift`)
+One moment per ride, the biggest it earned, played once over the whole app (tab bar too) when you first see the
+ride; then the new-ride card rises without its own burst. As tried on the canvas's Celebrate board:
+- **Aim passed or goal reached → the goal card**: the screen dims and You's own goal card rises over a bloom of dots
+  with a sheen, made smaller if it must be to fit; under it "Punch: 273 W, past your 223 W aim." and Raise my aim
+  (the two next aims) or Not now. Waits for a tap.
+- **Goal number up → Summit**: Rohv's road draws up the screen to the yellow summit, the number counts up ("Up 3 W.
+  8 W to your 162 aim.") and the km/h line. Waits for a tap.
+- **Badge → Bloom**: dots fill the screen, then fall and fade (2.6 s).
+- **Climb PR → Ribbon**: the card's five stripes sweep across carrying "Climb PR · name · 12 s faster" (1.9 s).
+- Jobs, the week and levels keep the burst in the new-ride card.
+- A rising four-note chime (made on the phone, no sound files) for the goal card and Summit only; the ambient audio
+  category, so silent mode silences it and music plays on. Each moment has its own haptic. Reduce Motion: no dots or
+  sweep, a soft fade, the haptic. Dev: launch with `-momentDemo card|summit|bloom|ribbon`.
+
 ## Holo cards
 A ride is holo when it set an **all-time best** (distance, climbing, time, speed, power) or a **first** (first
 100 km...), as of the ride's date. Climb times, home-loop laps and streaks don't count (too frequent). About 7 a

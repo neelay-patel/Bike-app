@@ -73,6 +73,10 @@ struct RideApp: App {
                 // Dev only: `-burstDemo` at launch shows the three bursts over the app, to look at them.
                 if ProcessInfo.processInfo.arguments.contains("-burstDemo") { BurstDemo() }
                 if ProcessInfo.processInfo.arguments.contains("-fitnessDemo") { FitnessCardDemo().zIndex(2) }
+                if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-momentDemo"),
+                   i + 1 < ProcessInfo.processInfo.arguments.count {
+                    MomentDemo(kind: ProcessInfo.processInfo.arguments[i + 1]).environmentObject(model)
+                }
                 #endif
                 if opening {
                     RohvOpening { opening = false }   // it fades itself out first, then goes
@@ -101,6 +105,8 @@ final class AppModel: ObservableObject {
     @Published var today: TrainToday?
     /// Every effort's card (by year, holo for bests, gaps for missed weeks), the badges and the rider card's numbers.
     @Published var collection: CollectionSummary?
+    /// The full-screen moment playing now, if any (Celebrations.swift, 13 Dec 2026).
+    @Published var bigMoment: BigMoment?
     /// Goes up each time the avatar is saved: ride cards already drawn redraw with it (30 Nov 2026).
     @Published var avatarStamp = 0
     /// The rides of an effort: the ride itself and any folded into it.
@@ -331,6 +337,14 @@ struct ContentView: View {
             GoalInvite { startGoal = true }
         }
         .sheet(isPresented: $settingGoal) { GoalFlow().environmentObject(model) }
+        // A new ride's biggest moment plays over everything, tab bar too (13 Dec 2026).
+        .overlay {
+            if let m = model.bigMoment {
+                BigMomentView(moment: m) { if model.bigMoment == m { model.bigMoment = nil } }
+                    .id(m.id)
+                    .transition(.opacity)
+            }
+        }
         .tint(Theme.cobalt)
         .font(Theme.text())
         .foregroundStyle(Theme.ink)

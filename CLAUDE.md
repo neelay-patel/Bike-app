@@ -45,7 +45,7 @@ rider's words, progress read from normal riding, an AI coach that explains while
 - `ios/RideApp/`: the iPhone app (SwiftUI, iOS 17+, `com.neelaypatel.rideapp`). Tabs (27 Nov 2026): Efforts,
   Coach (plan and the coach you can ask, `TrainView.swift`), You (collection; one Settings page behind the gear, sources first, with the version and build), Routes.
   Ride page profiles: `RideProfileView.swift` (GET /v1/rides/{id}/profile). Tab marks: `TabIcons.swift`. Fitness weeks of dots (You), "How was your ride?" (Efforts), recovery today (Coach): `FitnessView.swift`. `Rohv.swift` (mark, opening screen, About), `Theme.swift` (copies `design/tokens.json`; a test checks),
-  `Motion.swift`. Setup: `ios/README.md`. App icon: `swift scripts/make_icon.swift <AppIcon.png>`.
+  `Motion.swift`, `Celebrations.swift` (a new ride's biggest moment, full screen). Setup: `ios/README.md`. App icon: `swift scripts/make_icon.swift <AppIcon.png>`.
 - `design/tokens.json` + `docs/design.md`: the look (direction D). `tests/`: synthetic tests always run; tests on
   Neelay's own files skip when `data/` is absent.
 

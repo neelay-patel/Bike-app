@@ -230,7 +230,7 @@ struct SectionTitle: View {
 
 /// The one card to keep checking: four numbers, each with where it started, where it is and the
 /// goal's target, and the one thing to work on next. Tap a number for its history and what it means.
-private struct HeadlineCard: View {
+struct HeadlineCard: View {
     @EnvironmentObject var model: AppModel
     let headline: YouSummary.Headline
     @State private var open: String?

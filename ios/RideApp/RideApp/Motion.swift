@@ -63,6 +63,8 @@ struct NewRideMoment: View {
     var levels: [CollectionSummary.Levels.Crossing] = []
     /// Training wins (4 Dec 2026): the goal, its markers and the week lead the card; jobs come after the climb PRs.
     var wins: [CollectionSummary.Win] = []
+    /// A full-screen moment already celebrated these rides (13 Dec 2026): the card rises without a burst.
+    var quiet = false
     let done: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openingDone) private var openingDone
@@ -80,6 +82,7 @@ struct NewRideMoment: View {
     private var jobs: [CollectionSummary.Win] { wins.filter { $0.kind == "job" } }
     /// The one burst: the biggest win's (goal > marker or badge > week > climb PR > job; levels burst as they count).
     private var lead: DotBurst.Size? {
+        if quiet { return nil }
         if wins.contains(where: { $0.kind == "goal" }) { return .goal }
         // A goal number going up (10 Dec 2026) is as big as a badge: it's what the riding is for.
         if !badges.isEmpty || wins.contains(where: { $0.kind == "marker" || $0.kind == "step" }) { return .badge }
@@ -225,7 +228,7 @@ struct NewRideMoment: View {
                 burst = lead
                 try? await Task.sleep(for: .seconds(1.65)); waited = 1.8
                 withAnimation(.spring(response: 0.45, dampingFraction: 0.7)) { levelsShown = true }
-            } else if !levels.isEmpty {
+            } else if !levels.isEmpty && !quiet {
                 // The total bursts as it counts past the line.
                 waited = levelMoment
                 try? await Task.sleep(for: .seconds(waited))

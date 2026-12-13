@@ -96,6 +96,8 @@ Built and on Neelay's iPhone (all pushed to origin/main):
   from day one; since 12 Dec the goal card says the gain in km/h and its ⋯ menu raises a passed aim), fitness and
   recovery (the fitness card left Efforts, 12 Dec), badges, bests, home loop. Prizes are put away (code kept).
   **Train tab** (21 Nov 2026, `TrainView.swift`): today's session or rest, what's next, the latest ride's note (one thing to try), the week as counted, the goal; the plan ahead (calendar feed, Zwift export) from its calendar icon.
+- **Bigger moments** (13 Dec, `Celebrations.swift`): a new ride's biggest win plays full screen before the new-ride
+  card: the goal card (aim passed), Summit (goal number up), Bloom (badge), Ribbon (climb PR); `docs/fun.md`.
 - **Motion** (19-20 Nov, `Motion.swift`): dot-matrix numbers count up (headline numbers, tallies, month strip); a new
   effort's card springs in with a sheen; when new rides arrive, the all-time tallies slide up from the bottom and count
   on. "New" is tracked by start time, not ride id (ids change when the server re-merges a Watch ride with Garmin's).
