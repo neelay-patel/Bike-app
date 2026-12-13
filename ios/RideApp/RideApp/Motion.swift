@@ -73,7 +73,7 @@ struct NewRideMoment: View {
     private var addedKm: Double { rides.reduce(0) { $0 + $1.summary.km } }
     private var addedHours: Double { rides.reduce(0) { $0 + $1.summary.movingH } }
     private var addedUp: Double { rides.reduce(0) { $0 + ($1.summary.ascentM ?? 0) } }
-    private static let winRank = ["goal": 0, "marker": 1, "week": 2]
+    private static let winRank = ["goal": 0, "marker": 1, "step": 2, "week": 3]
     private var bigWins: [CollectionSummary.Win] {
         wins.filter { Self.winRank[$0.kind] != nil }.sorted { Self.winRank[$0.kind]! < Self.winRank[$1.kind]! }
     }
@@ -81,7 +81,8 @@ struct NewRideMoment: View {
     /// The one burst: the biggest win's (goal > marker or badge > week > climb PR > job; levels burst as they count).
     private var lead: DotBurst.Size? {
         if wins.contains(where: { $0.kind == "goal" }) { return .goal }
-        if !badges.isEmpty || wins.contains(where: { $0.kind == "marker" }) { return .badge }
+        // A goal number going up (10 Dec 2026) is as big as a badge: it's what the riding is for.
+        if !badges.isEmpty || wins.contains(where: { $0.kind == "marker" || $0.kind == "step" }) { return .badge }
         if wins.contains(where: { $0.kind == "week" }) { return .week }
         if !prs.isEmpty { return .pr }
         if !jobs.isEmpty { return .job }
@@ -262,15 +263,16 @@ struct NewRideMoment: View {
     }
 
     private static let winIcon = ["job": "checkmark", "week": "calendar.badge.checkmark", "marker": "flag.fill",
-                                  "goal": "trophy.fill"]
-    private static let winBurst: [String: DotBurst.Size] = ["job": .job, "week": .week, "marker": .badge, "goal": .goal]
+                                  "step": "arrow.up.right", "goal": "trophy.fill"]
+    private static let winBurst: [String: DotBurst.Size] = ["job": .job, "week": .week, "marker": .badge, "step": .badge,
+                                                            "goal": .goal]
     private static let winLabel = ["job": "Job done", "week": "Week done", "marker": "Goal marker reached",
-                                   "goal": "Goal reached!"]
+                                   "step": "Goal number up", "goal": "Goal reached!"]
 
     private func winText(_ w: CollectionSummary.Win) -> String {
         switch w.kind {
         case "week": return "Every riding job, ticked off"
-        case "marker":
+        case "marker", "step":
             guard let v = w.value else { return w.title }
             return "\(w.title): \(Format.number(v, decimals: 0)) \(w.unit ?? "")".trimmingCharacters(in: .whitespaces)
         default: return w.title
@@ -282,6 +284,10 @@ struct NewRideMoment: View {
         case "job": return w.session.flatMap { $0 == w.title ? nil : $0 }
         case "week": return w.jobs.map { "\($0) of \($0)" }
         case "marker": return w.target.map { "aim \(Format.number($0, decimals: 0))" }
+        case "step":
+            guard let v = w.value, let b = w.before else { return nil }
+            let up = "+\(Format.number(v - b, decimals: 0)) \(w.unit ?? "")".trimmingCharacters(in: .whitespaces)
+            return w.target.map { $0 > v ? "\(up) · aim \(Format.number($0, decimals: 0))" : up } ?? up
         default: return nil
         }
     }

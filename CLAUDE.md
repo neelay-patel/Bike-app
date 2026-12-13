@@ -44,7 +44,7 @@ rider's words, progress read from normal riding, an AI coach that explains while
   ride also has a small `brief` the ride list reads (bump `service.BRIEF_VERSION` if `describe()` changes).
 - `ios/RideApp/`: the iPhone app (SwiftUI, iOS 17+, `com.neelaypatel.rideapp`). Tabs (27 Nov 2026): Efforts,
   Coach (plan and the coach you can ask, `TrainView.swift`), You (collection; one Settings page behind the gear, sources first, with the version and build), Routes.
-  Ride page profiles: `RideProfileView.swift` (GET /v1/rides/{id}/profile). Tab marks: `TabIcons.swift`. Fitness weeks of dots (You), the fitness card and "How was your ride?" (Efforts), recovery today (Coach): `FitnessView.swift`. `Rohv.swift` (mark, opening screen, About), `Theme.swift` (copies `design/tokens.json`; a test checks),
+  Ride page profiles: `RideProfileView.swift` (GET /v1/rides/{id}/profile). Tab marks: `TabIcons.swift`. Fitness weeks of dots (You), "How was your ride?" (Efforts), recovery today (Coach): `FitnessView.swift`. `Rohv.swift` (mark, opening screen, About), `Theme.swift` (copies `design/tokens.json`; a test checks),
   `Motion.swift`. Setup: `ios/README.md`. App icon: `swift scripts/make_icon.swift <AppIcon.png>`.
 - `design/tokens.json` + `docs/design.md`: the look (direction D). `tests/`: synthetic tests always run; tests on
   Neelay's own files skip when `data/` is absent.
@@ -121,7 +121,7 @@ On Neelay's iPhone, all pushed to origin/main:
 - **Rohv** (1 Dec, was Kova): name in lower-case Plex Sans, icon B7 (a road zigzagging up to a yellow summit, on
   graphite), opening screen (the road draws, the summit lands, "rohv" rises), About Rohv. Trademark, domain and App
   Store name not yet checked.
-- **Efforts:** new efforts lead as their full ride card, this month in one line, then the collection by month.
+- **Efforts:** new efforts lead as their full ride card, this month in one line, today, then the collection and "Every ride adds up" (back from You, 12 Dec).
 - **Train** (replaced Plan, 21 Nov; the method `docs/train-method.md`, build steps 1-6 done 23 Nov): the plan
   follows the riding. A week is a set of jobs (punch, top end, hold, long, easy) any fitting ride can do, counted
   whatever the workout and the day; partly done leaves the rest open; sessions grow from the evidence; the week
@@ -132,7 +132,7 @@ On Neelay's iPhone, all pushed to origin/main:
   bigger ones wait for the rider's OK. Following a session without the phone: spoken cues with a lock-screen
   countdown, or the session on the Apple Watch. Indoors or out is always the rider's choice. Words:
   `docs/train-words.md`.
-- **You:** rider card, the four headline numbers, fitness and recovery, badges, bests, tallies, home loop.
+- **You:** rider card, the four headline numbers, fitness and recovery, badges, bests, home loop.
 - **Routes:** check a GPX, tune it, the Route Generator (describe a ride, now with a climbing target), send to Edge.
 
 ## Next steps (Neelay's order, 24 Nov 2026; detail: `docs/roadmap.md`)

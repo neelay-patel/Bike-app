@@ -53,8 +53,7 @@ struct RidesView: View {
                     }
                     // Today's session or rest, in one line: the Coach tab has the rest (27 Nov 2026).
                     if let t = model.today, t.state != "no_plan" { NextLine(today: t) }
-                    // Is your fitness going the right way, then the one question about the newest ride (27 Nov 2026).
-                    if let f = model.recovery?.fitness, f.counted > 0 { FitnessCard(fitness: f) }
+                    // Your goal and your fitness live in You (12 Dec 2026); the one question about the newest ride stays.
                     if let latest = efforts.first, Date().timeIntervalSince1970 - latest.summary.start < 3 * 86400 {
                         RideFeelCard(ride: latest)
                     }
@@ -63,7 +62,21 @@ struct RidesView: View {
                             .font(Theme.text(15)).foregroundStyle(Theme.inkMuted)
                             .padding(.vertical, 24)
                     }
-                    // Your collection lives in You now, folded under the rider card (27 Nov 2026).
+                    // Your collection, fanned and folded, and every ride adding up: back in Efforts (12 Dec 2026),
+                    // with the rides they're made of. You keeps who you are and how you're doing.
+                    if !model.rides.isEmpty {
+                        YouCollection(onFold: {
+                            withAnimation(.snappy) { scroller.scrollTo("collection", anchor: .top) }
+                        })
+                        .id("collection").padding(.top, 14)
+                    }
+                    if let you = model.you, you.all.rides > 0 {
+                        SectionTitle("Every ride adds up")
+                        let levels = model.collection?.levels?.tallies ?? []
+                        AllTimeHero(tally: you.all, level: levels.first { $0.id == "km" })
+                        TotalsPanel(you: you, levels: levels)
+                        YearCompare(you: you)
+                    }
                     GarminDerivedNote().padding(.top, 6)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

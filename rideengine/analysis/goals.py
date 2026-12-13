@@ -34,6 +34,44 @@ def power_watts(kmh: float, draft: float = 1.0, mass: float = MASS_KG) -> float:
     return draft * 0.5 * RHO * CDA * v ** 3 + CRR * mass * 9.81 * v
 
 
+def speed_for_power(watts: float, draft: float = 1.0, mass: float = MASS_KG) -> float:
+    """The flat-road speed (km/h) a given power holds: power_watts turned round (it only rises with speed)."""
+    lo, hi = 0.0, 80.0
+    for _ in range(50):
+        mid = (lo + hi) / 2
+        if power_watts(mid, draft, mass) < watts:
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) / 2
+
+
+def speed_gain(solo_kmh: float, base_w: float, now_w: float) -> dict | None:
+    """What a change in sustained power means on your own on the flat (10 Dec 2026: the goal is in km/h, so its
+    progress should be said in km/h too). The rider's typical solo speed is taken to cost their power at the start
+    (base_w); the same share of today's power (now_w) holds this speed. None without the numbers."""
+    if not solo_kmh or not base_w or not now_w or base_w <= 0:
+        return None
+    now = speed_for_power(power_watts(solo_kmh) * now_w / base_w)
+    return {"from_kmh": round(solo_kmh, 1), "now_kmh": round(now, 1), "gain_kmh": round(now - solo_kmh, 1)}
+
+
+def solo_kmh_from_feats(feats: list[dict], until: date, tz=None, n: int = 12) -> float | None:
+    """solo_pace's typical speed, from stored ride features (the plan's context) rather than record entries:
+    recent flat-ish outdoor rides of 25 km+ up to `until`."""
+    from datetime import datetime
+    rides = []
+    for f in feats:
+        km, moving = f.get("km") or 0, f.get("moving_s") or 0
+        if f.get("indoor") or km < 25 or not moving or (f.get("ascent_m") or 0) > 10 * km:
+            continue
+        if datetime.fromtimestamp(f["start"], tz).date() > until:
+            continue
+        rides.append((f["start"], km / (moving / 3600)))
+    rides = sorted(rides)[-n:]
+    return round(statistics.median(s for _, s in rides), 1) if len(rides) >= 3 else None
+
+
 def draft_ratio(solo_kmh: float, group_kmh: float) -> float:
     """Power to sit in a group at group_kmh, over power to ride alone at solo_kmh."""
     return power_watts(group_kmh, DRAFT) / power_watts(solo_kmh)

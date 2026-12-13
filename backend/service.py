@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import re
+import math
 import secrets
 import shutil
 import threading
@@ -1594,6 +1595,7 @@ class Backend:
             markers = [{"id": m["id"], "name": m["label"], "unit": m["unit"], "current": m["current"],
                         "then": before.get(m["id"]), "target": m.get("target")}
                        for m in now_m["metrics"] if m.get("focus")]
+        goal_data = json.loads(row["data"]) if row is not None else None
         feels = [f for f in (self.ride_feel(user_id, r["ride_id"]) for r in week.get("rides", [])) if f]
         r = rv.review(week, history, markers, feels, next_week, view["weekly_hours"])
         with self.lock:
@@ -1617,6 +1619,9 @@ class Backend:
             if pid not in shown and row["data"]:
                 proposals.append({**json.loads(row["data"]), "status": row["status"]})
         on_bike = [s for s in week["sessions"] if not s.get("off_bike")]
+        gains = self._gains_line(goal_data, markers)
+        if gains:      # what you've gained since the goal began, biggest first (10 Dec 2026)
+            r["lines"] = r["lines"][:1] + [gains] + r["lines"][1:]
         out = {"week_start": week["week_start"], "index": week["index"], "lines": r["lines"],
                "proposals": proposals, "done": sum(1 for s in on_bike if s["status"] == "done"), "total": len(on_bike),
                "story": None}
@@ -1630,6 +1635,26 @@ class Backend:
                                    for x in proposals]}
             out["story"] = self.coach.week_review(user_id, week["week_start"], facts)
         return out
+
+    @staticmethod
+    def _gains_line(goal: Optional[dict], markers: list[dict]) -> Optional[str]:
+        """"Since your goal began: punch up 70 W, sustained power up 7 W." The focus numbers that rose from where
+        the goal started, biggest rise first; None when none has."""
+        if not goal:
+            return None
+        base = {k: (v or {}).get("baseline") for k, v in (goal.get("targets") or {}).items()}
+        ups = []
+        for m in markers:
+            b, cur = base.get(m["id"]), m.get("current")
+            if b and cur and cur > b:
+                d = cur - b
+                ups.append(((cur - b) / b, f"{m['name'][0].lower()}{m['name'][1:]} up "
+                                           f"{d:.0f} {m['unit']}" if d >= 10 or m["unit"] == "W" else
+                                           f"{m['name'][0].lower()}{m['name'][1:]} up {d:.2f} {m['unit']}"))
+        if not ups:
+            return None
+        parts = [t for _, t in sorted(ups, reverse=True)]
+        return "Since your goal began: " + ", ".join(parts) + "."
 
     def _review_card(self, user_id: int, c: dict) -> Optional[dict]:
         """On Today from Sunday evening to Tuesday (or while a change waits for the rider): the week in review."""
@@ -1879,11 +1904,70 @@ class Backend:
         markers = [{"id": m["id"], "name": m["label"], "meaning": m["plain"], "unit": m["unit"],
                     "current": m["current"], "target": m.get("target"),
                     "baseline": (goal.get("targets", {}).get(m["id"]) or {}).get("baseline"),
-                    "reached": bool(m["current"] and m.get("target") and m["current"] >= m["target"])}
+                    "reached": bool(m["current"] and m.get("target") and m["current"] >= m["target"]),
+                    "next_aims": self._next_aims(m)}
                    for m in four["metrics"] if m.get("focus")]
         ready = date.fromisoformat(goal["ready_by"]) if goal.get("ready_by") else None
         return {"title": goal.get("title"), "words": goal.get("words"), "ready_by": goal.get("ready_by"),
-                "weeks_left": max(0, (ready - c["today"]).days // 7) if ready else None, "markers": markers}
+                "weeks_left": max(0, (ready - c["today"]).days // 7) if ready else None, "markers": markers,
+                "kmh": self._goal_kmh(row, c, markers)}
+
+    @staticmethod
+    def _next_aims(m: dict) -> list[float]:
+        """For a number past its aim (10 Dec 2026: punch passed 223 W on 21 Nov and the goal stopped pulling): a
+        steady step and a big step above where it stands now, for the rider to pick."""
+        cur, t = m.get("current"), m.get("target")
+        if not cur or not t or cur < t:
+            return []
+        if m["unit"] == "W":
+            return [float(5 * math.ceil(cur * f / 5)) for f in (1.04, 1.10)]
+        return [round(cur * f, 2) for f in (1.03, 1.06)]
+
+    def raise_aim(self, user_id: int, marker: str, target: float) -> dict:
+        """A new aim for one of the goal's numbers, above where it stands now (the baseline stays where the goal
+        began). It can be reached again, so its moment is cleared. Raises ValueError with a message to show."""
+        row = self._active_goal_row(user_id)
+        if row is None:
+            raise ValueError("No goal to change")
+        goal = json.loads(row["data"])
+        t = (goal.get("targets") or {}).get(marker)
+        if not t:
+            raise ValueError(f"The goal has no {marker!r} number")
+        c = self._plan_context(user_id)
+        m = next((m for m in (self._goal_markers(user_id, c) or {}).get("markers", []) if m["id"] == marker), None)
+        cur = (m or {}).get("current")
+        if not isinstance(target, (int, float)) or not cur or not cur < target <= cur * 1.5:
+            raise ValueError("The new aim has to be above where you are now, and no more than half as much again")
+        # The aim it passed stays part of its story (the ride that passed it still says so), kept with the goal.
+        with self.lock:
+            won = self.db.execute("SELECT ride_id FROM goal_wins WHERE user_id = ? AND goal_id = ? AND marker = ?",
+                                  (user_id, row["goal_id"], marker)).fetchone()
+            mark = won and won["ride_id"] and self.db.execute(
+                "SELECT data FROM goal_marks WHERE user_id = ? AND goal_id = ? AND ride_id = ?",
+                (user_id, row["goal_id"], won["ride_id"])).fetchone()
+        met = list(t.get("met") or [])
+        if won and won["ride_id"]:
+            v = (json.loads(mark["data"]) if mark else {}).get(marker) or cur
+            met.append({"target": t.get("target"), "ride_id": won["ride_id"], "value": v})
+        goal["targets"][marker] = {**t, "target": float(target), "met": met}
+        with self.lock:
+            self.db.execute("UPDATE goals SET data = ? WHERE goal_id = ?", (json.dumps(goal), row["goal_id"]))
+            self.db.execute("DELETE FROM goal_wins WHERE user_id = ? AND goal_id = ? AND marker = ?",
+                            (user_id, row["goal_id"], marker))
+        return self._goal_markers(user_id, self._plan_context(user_id))
+
+    @staticmethod
+    def _goal_kmh(row, c: dict, markers: list[dict]) -> Optional[dict]:
+        """The goal's sustained power gain, in km/h on your own (goals.speed_gain), from your typical solo speed
+        when the goal began. None when it hasn't gone up, or there's no solo speed to start from."""
+        from rideengine.analysis import goals as gl
+        m = next((m for m in markers if m["id"] == "sustained"), None)
+        if not m or not m.get("baseline") or not m.get("current") or m["current"] <= m["baseline"]:
+            return None
+        began = datetime.fromtimestamp(row["created_at"], c["tz"]).date()
+        solo = gl.solo_kmh_from_feats(c["feats"], began, c["tz"])
+        g = gl.speed_gain(solo, m["baseline"], m["current"]) if solo else None
+        return g if g and g["gain_kmh"] > 0 else None
 
     def train_today(self, user_id: int) -> dict:
         """Today on the Train tab: the coach's opening line, today's session (or rest, or done), why, how it
@@ -2187,7 +2271,9 @@ class Backend:
                 body.append(f"Counted as your {n['counted']['title'].lower()} session.")
             elif not n["counted"]:
                 body.append("Extra riding this week.")
-            if n["tips"]:
+            if n.get("goal"):              # a goal number moved: that's the news (10 Dec 2026)
+                body.append(n["goal"]["line"])
+            elif n["tips"]:
                 body.append(f"One thing to try: {n['tips'][0]['title'].lower()}.")
             body.append("How did it feel?")
             items.append({"id": f"ride:{r['ride_id']}", "kind": "ride", "title": title, "body": " ".join(body),
@@ -2470,13 +2556,48 @@ class Backend:
                 "load": contrib["load"],
                 "next": nxt, "try": tips[0] if tips else None, "tips": tips,
                 "feel": {"feel": feel["feel"], "hurts": feel["hurts"]} if feel else None,
-                "feel_note": self._feel_note(c["aim"], ride_id, feel, *self._next_hard(view, c["today"], _today))}
+                "feel_note": self._feel_note(c["aim"], ride_id, feel, *self._next_hard(view, c["today"], _today)),
+                "goal": self._goal_moment(user_id, c, ride_id, goal)}
         # The AI coach's words (backend/coach.py), from facts the engine made: only for riders with the
         # personal-use setting on; the engine's words above stay as the fallback.
         if self.coach.allowed(user_id):
             facts = self._story_facts(c, f, d, note, goal)
             note["story"] = self.coach.ride_story(user_id, ride_id, facts)
         return note
+
+    def _goal_moment(self, user_id: int, c: dict, ride_id: str, goal: Optional[dict]) -> Optional[dict]:
+        """What this ride did for the goal, when it moved one of its numbers (10 Dec 2026): a marker passing its
+        aim, else a step up. One line, in the goal's words, with km/h for sustained power."""
+        from rideengine.analysis import goals as gl
+        if not goal:
+            return None
+        try:
+            reached = [w for w in self._goal_wins(user_id, c) if w["ride_id"] == ride_id and w["kind"] == "marker"]
+            steps = [w for w in self._goal_steps(user_id, c) if w["ride_id"] == ride_id]
+        except Exception:
+            log.exception("goal moment failed")
+            return None
+        if not reached and not steps:
+            return None
+        w = reached[0] if reached else max(steps, key=lambda x: (x["value"] - x["before"]) / x["before"])
+        u = w["unit"]
+
+        def n(v):
+            return f"{v:.0f}" if u == "W" or abs(v) >= 10 else f"{v:.2f}"
+
+        if w["kind"] == "marker":
+            line = f"{w['title']}: {n(w['value'])} {u}, past your {n(w['target'])} {u} aim."
+        else:
+            line = f"{w['title']} up {n(w['value'] - w['before'])} {u} to {n(w['value'])} {u}."
+            if w.get("target") and w["value"] < w["target"]:
+                line += f" {n(w['target'] - w['value'])} {u} to your aim."
+        kmh = goal.get("kmh")
+        if w["marker"] == "sustained" and kmh and w["kind"] == "step":
+            g = gl.speed_gain(kmh["from_kmh"], w["before"], w["value"])
+            if g and g["gain_kmh"] > 0:
+                line += f" About {g['gain_kmh']:.1f} km/h faster on your own."
+        return {"kind": w["kind"], "marker": w["marker"], "title": w["title"], "value": w["value"],
+                "before": w.get("before"), "target": w.get("target"), "unit": u, "line": line}
 
     @staticmethod
     def _ride_zone2(c: dict, f: dict, intent: Optional[str], kind: Optional[str], jobs_done: list) -> Optional[dict]:
@@ -2753,7 +2874,9 @@ class Backend:
             if on_bike and len(finished) == len(on_bike):
                 wins.append({"ride_id": max(finished)[1], "kind": "week", "week_start": w["week_start"],
                              "title": "Week done", "jobs": len(on_bike)})
-        wins += self._goal_wins(user_id, c)
+        goal_wins = self._goal_wins(user_id, c)
+        reached = {(w["ride_id"], w.get("marker")) for w in goal_wins}
+        wins += goal_wins + [w for w in self._goal_steps(user_id, c) if (w["ride_id"], w["marker"]) not in reached]
         start = {f["ride_id"]: f["start"] for f in c["feats"]}
         return sorted(wins, key=lambda x: start.get(x["ride_id"], 0))
 
@@ -2771,6 +2894,10 @@ class Backend:
                 "SELECT marker, ride_id FROM goal_wins WHERE user_id = ? AND goal_id = ?", (user_id, row["goal_id"]))}
         since = sorted((f for f in c["feats"] if f["start"] >= row["created_at"]), key=lambda f: f["start"])
         out, by = [], {}
+        for m in g["markers"]:   # aims passed before the rider raised them (raise_aim)
+            for w in ((goal.get("targets") or {}).get(m["id"]) or {}).get("met") or []:
+                out.append({"ride_id": w["ride_id"], "kind": "marker", "marker": m["id"], "title": m["name"],
+                            "value": w.get("value"), "target": w.get("target"), "unit": m["unit"]})
         for m in g["markers"]:
             if not m["reached"]:
                 continue
@@ -2796,6 +2923,49 @@ class Backend:
             start = {f["ride_id"]: f["start"] for f in c["feats"]}
             out.append({"ride_id": max(by.values(), key=lambda r: start.get(r, 0)), "kind": "goal",
                         "title": g.get("title") or "Your goal"})
+        return out
+
+    STEP_MIN = 0.01     # a goal number has to rise by 1% (and at least one of its units, for watts) to be a step
+
+    def _goal_steps(self, user_id: int, c: dict) -> list[dict]:
+        """Each ride since the goal began that lifted one of its focus numbers to a new high (10 Dec 2026: sustained
+        power 147 -> 154 W on 9 Dec showed only as "+7 W so far" on a bar). The numbers after each ride are worked
+        out once and kept in goal_marks; a step is a rise past the best so far, starting from the goal's baseline."""
+        from rideengine.analysis import headline as hl
+        row = self._active_goal_row(user_id)
+        g = self._goal_markers(user_id, c)
+        if row is None or not g or not g["markers"]:
+            return []
+        goal = json.loads(row["data"])
+        focus = {m["id"]: m for m in g["markers"]}
+        since = sorted((f for f in c["feats"] if f["start"] >= row["created_at"]), key=lambda f: f["start"])
+        with self.lock:
+            kept = {r["ride_id"]: json.loads(r["data"]) for r in self.db.execute(
+                "SELECT ride_id, data FROM goal_marks WHERE user_id = ? AND goal_id = ?", (user_id, row["goal_id"]))}
+        ftp = self.me(user_id).get("ftp")
+        fresh = db.now() - 3 * 86400    # a ride's other devices may still be arriving: its numbers aren't final yet
+        for f in since:
+            if f["ride_id"] in kept and f["start"] < fresh:
+                continue
+            upto = [x for x in c["feats"] if x["start"] <= f["start"]]
+            day = datetime.fromtimestamp(f["start"], c["tz"]).date()
+            vals = {x["id"]: x.get("current") for x in hl.four(upto, day, goal, ftp)["metrics"] if x["id"] in focus}
+            kept[f["ride_id"]] = vals
+            with self.lock:
+                self.db.execute("INSERT OR REPLACE INTO goal_marks (user_id, goal_id, ride_id, data) VALUES (?, ?, ?, ?)",
+                                (user_id, row["goal_id"], f["ride_id"], json.dumps(vals)))
+        out = []
+        high = {mid: m.get("baseline") for mid, m in focus.items()}
+        for f in since:
+            for mid, v in (kept.get(f["ride_id"]) or {}).items():
+                m, h = focus.get(mid), high.get(mid)
+                if m is None or v is None:
+                    continue
+                if h is not None and v > h * (1 + self.STEP_MIN) and (m["unit"] != "W" or v - h >= 1):
+                    out.append({"ride_id": f["ride_id"], "kind": "step", "marker": mid, "title": m["name"],
+                                "value": v, "before": h, "target": m["target"], "unit": m["unit"]})
+                if h is None or v > h:
+                    high[mid] = v
         return out
 
     def _badges(self, user_id: int, vfeats: list[dict], found: dict, es: Optional[list] = None) -> list[dict]:

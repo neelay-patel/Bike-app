@@ -189,6 +189,8 @@ def test_a_session_ridden_as_the_coach_planned_it_is_never_planned_again(env, mo
     """9 Dec 2026: the Watch had the coach's threshold 3 × 9; the ride counted only against the rules' sweet spot,
     so the session looked open and the coach re-planned it under the rider as sweet spot 3 × 14. Now the week is
     one week, as shown: the ride counts against what was shown, and that session keeps it."""
+    import backend.service
+    monkeypatch.setattr(backend.service, "datetime", _Monday)
     from backend import db
     from rideengine.analysis import coachplan as cp
     be, uid, client, _ = env
@@ -238,8 +240,10 @@ def test_a_session_ridden_as_the_coach_planned_it_is_never_planned_again(env, mo
     assert be._shown_week(uid, ws)[target["id"]]["kind"] == "threshold"
 
 
-def test_open_sessions_follow_the_proposals_and_ridden_ones_never_do(env):
+def test_open_sessions_follow_the_proposals_and_ridden_ones_never_do(env, monkeypatch):
     """The coach off: open sessions are the rules'; its earlier entries stay only on what was ridden."""
+    import backend.service
+    monkeypatch.setattr(backend.service, "datetime", _Monday)
     be, uid, client, _ = env
     ride_with_note(be, uid, client)
     view = be.plan_view(uid)

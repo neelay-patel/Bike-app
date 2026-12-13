@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// You (18 Nov 2026): your rider card first (top trumps), then the four headline numbers and the goal's
-/// targets, fitness and recovery, badges, personal bests, the tallies that only go up, this year, and the
-/// home loop. Your rides and their cards live in Efforts.
+/// targets, fitness and recovery, badges, personal bests and the home loop. Your rides, their cards and the
+/// tallies they add up to live in Efforts (12 Dec 2026).
 /// Everything comes from the server's rules (rideengine/analysis/headline.py, records.py), not an AI model.
 struct YouView: View {
     @EnvironmentObject var model: AppModel
@@ -13,7 +13,7 @@ struct YouView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollViewReader { proxy in
+            ScrollViewReader { _ in
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     // No big title (20 Nov 2026): the rider card leads.
@@ -46,15 +46,7 @@ struct YouView: View {
                     } else if let recovery = model.recovery, recovery.hasAnything {
                         RecoverySection(recovery: recovery)
                     }
-                    // The trophy shelf (polish audit 09, 4 Dec 2026): your ride cards, fanned, then badges, bests and
-                    // tallies. Who you are and how you're doing come first; what you've collected after.
-                    if !model.rides.isEmpty {
-                        // Folding from the foot of a long collection brings you back to the fan (7 Dec 2026).
-                        YouCollection(onFold: {
-                            withAnimation(.snappy) { proxy.scrollTo("collection", anchor: .top) }
-                        })
-                        .id("collection").padding(.top, 14)
-                    }
+                    // The collection and the tallies moved to Efforts (12 Dec 2026); badges and bests stay here.
                     if let c = model.collection, !c.badges.isEmpty {
                         SectionTitle("Badges")
                         Text("\(c.rider.badgesEarned) of \(c.rider.badgesTotal) earned: your latest, then the closest.")
@@ -63,18 +55,13 @@ struct YouView: View {
                     }
                     if let you = model.you, you.all.rides > 0 {
                         BestsCabinet(bests: you.bests, rides: model.rides)
-                        SectionTitle("Every ride adds up")
-                        let levels = model.collection?.levels?.tallies ?? []
-                        AllTimeHero(tally: you.all, level: levels.first { $0.id == "km" })
-                        TotalsPanel(you: you, levels: levels)
                         // Prizes are put away (18 Nov 2026) until there's a fun engagement model to bring them
                         // back into; PrizeShelf and the server's milestones are kept for then.
-                        YearCompare(you: you)
                         if let home = you.routes?.first(where: \.home) {
                             HomeLoopLink(route: home, rides: model.rides)
                         }
                     } else if model.problem == nil && !model.isLoading {
-                        Text("Your totals and personal bests show up here once rides arrive.")
+                        Text("Your personal bests show up here once rides arrive.")
                             .font(Theme.text(15)).foregroundStyle(Theme.inkMuted)
                             .padding(.vertical, 24)
                     }
@@ -263,10 +250,29 @@ private struct HeadlineCard: View {
                         Text("Ready by \(by.formatted(.dateTime.day().month(.wide).year()))")
                             .font(Theme.mono(12)).foregroundStyle(Theme.panelLabel)
                     }
+                    // The goal is in km/h, so its progress is too (12 Dec 2026), worked out by the engine.
+                    if headline.goal != nil, let k = model.today?.goal?.kmh {
+                        Text("About \(Format.number(k.gainKmh, decimals: 1)) km/h faster on your own so far: \(Format.number(k.fromKmh, decimals: 1)) → \(Format.number(k.nowKmh, decimals: 1)) km/h.")
+                            .font(Theme.text(14)).foregroundStyle(.white.opacity(0.85))
+                            .fixedSize(horizontal: false, vertical: true).padding(.top, 4)
+                    }
                 }
                 Spacer(minLength: 8)
                 Menu {
                     Button(headline.goal == nil ? "Set a goal" : "Change goal") { settingGoal = true }
+                    // A passed aim raises the bar, the rider's pick (12 Dec 2026); the start stays where the goal began.
+                    ForEach((model.today?.goal?.markers ?? []).filter { !($0.nextAims ?? []).isEmpty }, id: \.id) { m in
+                        Menu("Raise the \(m.name.lowercased()) aim") {
+                            ForEach(Array((m.nextAims ?? []).enumerated()), id: \.offset) { i, aim in
+                                Button("\(Format.number(aim, decimals: m.unit == "W" ? 0 : 2)) \(m.unit) · \(i == 0 ? "a steady step" : "a big step")") {
+                                    Task {
+                                        try? await APIClient().raiseAim(m.id, to: aim)
+                                        await model.refresh()
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if headline.goal != nil {
                         Button("End goal", role: .destructive) { confirmEnd = true }
                     }
@@ -415,7 +421,7 @@ struct CountingText: View, Animatable {
 // MARK: - Tallies that only go up
 
 /// Cobalt hero: every kilometre on record, counting up, and what that distance would get you.
-private struct AllTimeHero: View {
+struct AllTimeHero: View {
     let tally: YouSummary.Tally
     /// The distance level, its dots to the next and how far (30 Nov 2026).
     var level: CollectionSummary.Levels.Tally?
@@ -462,7 +468,7 @@ private struct AllTimeHero: View {
 }
 
 /// Dark panel: hours (first: time on the bike is what everything grows from), rides, climbing, streak.
-private struct TotalsPanel: View {
+struct TotalsPanel: View {
     let you: YouSummary
     var levels: [CollectionSummary.Levels.Tally] = []
     @State private var shown = false
@@ -647,7 +653,7 @@ struct Celebration: View {
 }
 
 /// This year against last year to the same day, as two bars.
-private struct YearCompare: View {
+struct YearCompare: View {
     let you: YouSummary
     @State private var shown = false
 

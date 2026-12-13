@@ -696,6 +696,8 @@ struct CoachsRead: View {
                         CoachDisc(size: 22)
                         MonoLabel("Coach's read")
                     }
+                    // What the ride did for the goal leads, when it moved one of its numbers (10 Dec 2026).
+                    if let g = n.goal { row("Your goal", g.line, Theme.cobalt) }
                     if let c = n.counted?.title ?? n.kindTitle { row("Counted as", c) }
                     if let t = n.toward?.line { row("Part of", t) }
                     if let a = n.against?.summary { row("Did", a) } else if let j = n.jobs?.summary { row("Did", j) }

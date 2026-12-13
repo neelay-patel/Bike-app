@@ -82,8 +82,9 @@ Built and on Neelay's iPhone (all pushed to origin/main):
 - **Efforts** (18 Nov): sessions with false starts folded in and phases read from the samples. Indoor km and climbing
   count in every tally, streak and Everest, split out as indoor (19 Nov; All Time shows outdoors/indoors). The tab:
   new efforts since you last looked lead as their full ride card (swipeable; tap it for the ride, with Share and
-  "What you did"; no buttons under it since 20 Nov), this month in one slim line, then "Your collection" of every
-  effort's mini card by month (holo for bests, empty slots for missed weeks; older years folded; or a list).
+  "What you did"; no buttons under it since 20 Nov), this month in one slim line, today's line, the question about
+  the newest ride, then "Your collection" fanned (every effort's mini card by month when
+  opened) and "Every ride adds up" (all time, the tallies, this year so far), both back from You on 12 Dec 2026.
 - **Ride card** (redone 19 Nov): dot-matrix numbers on graphite with the colour ribbon, the map on top outdoors, the
   indoor icon (and Climbed, when a ride game reports it) indoors. The collection's small cards match: route on blue;
   indoors on pale blue (cobaltSoft, 20 Nov; wine felt harsh) with Zwift's virtual route and world, else the
@@ -92,7 +93,8 @@ Built and on Neelay's iPhone (all pushed to origin/main):
 - **You tab** (18 Nov): the rider card (top trumps) first with Share and avatar; then the four headline
   numbers with goal targets (known quirks, left as they are: sustained only moves on a new best 20 min;
   efficiency's baseline came from one ride; durability needs 2 h+ rides, so never indoors, and its bar was full
-  from day one), fitness and recovery, badges, bests, tallies, this year, home loop. Prizes are put away (code kept).
+  from day one; since 12 Dec the goal card says the gain in km/h and its ⋯ menu raises a passed aim), fitness and
+  recovery (the fitness card left Efforts, 12 Dec), badges, bests, home loop. Prizes are put away (code kept).
   **Train tab** (21 Nov 2026, `TrainView.swift`): today's session or rest, what's next, the latest ride's note (one thing to try), the week as counted, the goal; the plan ahead (calendar feed, Zwift export) from its calendar icon.
 - **Motion** (19-20 Nov, `Motion.swift`): dot-matrix numbers count up (headline numbers, tallies, month strip); a new
   effort's card springs in with a sheen; when new rides arrive, the all-time tallies slide up from the bottom and count

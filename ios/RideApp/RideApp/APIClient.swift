@@ -477,6 +477,10 @@ struct TrainGoal: Decodable {
     let readyBy: String?
     let weeksLeft: Int?
     let markers: [Marker]
+    /// Sustained power's gain since the goal began, in km/h on your own (10 Dec 2026): the goal is in km/h.
+    let kmh: Kmh?
+
+    struct Kmh: Decodable { let fromKmh: Double; let nowKmh: Double; let gainKmh: Double }
 
     struct Marker: Decodable, Identifiable {
         let id: String
@@ -487,6 +491,8 @@ struct TrainGoal: Decodable {
         let target: Double?
         let baseline: Double?
         let reached: Bool
+        /// Past its aim: a steady step and a big step to raise it to.
+        let nextAims: [Double]?
 
         /// How far from where the goal started to its aim, 0...1.
         var progress: Double {
@@ -530,6 +536,15 @@ struct TrainNote: Decodable, Identifiable {
     let learn: Learn?
     /// The ride's moving time in zone 2, above and below, and one line where zone 2 was the point.
     let zone2: Zone2Split?
+    /// What the ride did for the goal, when it moved one of its numbers (10 Dec 2026).
+    let goal: GoalMoment?
+
+    struct GoalMoment: Decodable {
+        /// step | marker
+        let kind: String
+        let title: String
+        let line: String
+    }
 
     struct Toward: Decodable { let sessionId: String; let title: String; let job: String?; let line: String }
 
@@ -936,7 +951,7 @@ struct CollectionSummary: Decodable {
 
     struct Win: Decodable, Hashable {
         let rideId: String
-        /// job | week | marker | goal
+        /// job | week | step | marker | goal
         let kind: String
         let title: String
         let weekStart: String?
@@ -944,10 +959,11 @@ struct CollectionSummary: Decodable {
         let session: String?
         /// The week: how many riding jobs it had.
         let jobs: Int?
-        /// A marker: where it stands against its aim.
+        /// A marker: where it stands against its aim. A step: where it stood before, too.
         let value: Double?
         let target: Double?
         let unit: String?
+        let before: Double?
     }
 
     struct Levels: Decodable {
@@ -1692,6 +1708,12 @@ struct APIClient {
     func setFTP(_ watts: Double?) async throws {
         let body = try JSONSerialization.data(withJSONObject: ["ftp": watts as Any? ?? NSNull()])
         _ = try await send(request("PUT", "v1/me", body: body))
+    }
+
+    /// A new aim for one of the goal's numbers once it has passed the old one.
+    func raiseAim(_ marker: String, to target: Double) async throws {
+        let body = try JSONSerialization.data(withJSONObject: ["target": target])
+        _ = try await send(request("PUT", "v1/goals/current/aims/\(marker)", body: body))
     }
 
     func endGoal() async throws {

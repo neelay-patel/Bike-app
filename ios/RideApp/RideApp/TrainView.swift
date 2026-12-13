@@ -892,8 +892,11 @@ private struct OnFullyShown: ViewModifier {
 
 struct GoalCard: View {
     let goal: TrainGoal
+    @EnvironmentObject var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown = false
+    /// The number whose next aim is being picked (10 Dec 2026: a passed aim raises the bar, the rider's pick).
+    @State private var raising: TrainGoal.Marker?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -905,10 +908,31 @@ struct GoalCard: View {
                 }
             }
             if let t = goal.title { Text(t).font(Theme.heading(30)).foregroundStyle(Theme.ink).padding(.top, -4) }
+            // The goal is in km/h, so its progress is too (10 Dec 2026), worked out by the engine.
+            if let k = goal.kmh {
+                Text("About \(Format.number(k.gainKmh, decimals: 1)) km/h faster on your own so far: \(Format.number(k.fromKmh, decimals: 1)) → \(Format.number(k.nowKmh, decimals: 1)) km/h.")
+                    .font(Theme.text(14)).foregroundStyle(Theme.inkSoft).padding(.top, -6)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             ForEach(Array(goal.markers.enumerated()), id: \.element.id) { i, m in marker(m, order: i) }
         }
         .padding(16).frame(maxWidth: .infinity, alignment: .leading).surfaceCard(radius: 22)
         .onFirstSeen { shown = true }
+        .confirmationDialog(raising.map { "A new aim for \($0.name.lowercased())" } ?? "",
+                            isPresented: Binding(get: { raising != nil }, set: { if !$0 { raising = nil } }),
+                            titleVisibility: .visible, presenting: raising) { m in
+            ForEach(Array((m.nextAims ?? []).enumerated()), id: \.offset) { i, aim in
+                Button("\(Format.number(aim, decimals: m.unit == "W" ? 0 : 2)) \(m.unit) · \(i == 0 ? "a steady step" : "a big step")") {
+                    Task {
+                        try? await APIClient().raiseAim(m.id, to: aim)
+                        await model.refresh()
+                    }
+                }
+            }
+            Button("Keep it", role: .cancel) {}
+        } message: { m in
+            Text("You're at \(Format.number(m.current ?? 0, decimals: m.unit == "W" ? 0 : 2)) \(m.unit), past your \(Format.number(m.target ?? 0, decimals: m.unit == "W" ? 0 : 2)) \(m.unit) aim. Pick the next one; your start stays where the goal began.")
+        }
     }
 
     private func marker(_ m: TrainGoal.Marker, order: Int) -> some View {
@@ -962,9 +986,16 @@ struct GoalCard: View {
                         .delay(1.2 + Double(order) * 0.2), value: on)
                 }
             }
+            if !(m.nextAims ?? []).isEmpty {
+                Button { raising = m } label: {
+                    Text("Raise the aim").font(Theme.text(14, .medium)).foregroundStyle(Theme.cobalt)
+                        .frame(minHeight: 44)
+                }
+                .buttonStyle(.plain)
+            }
             }
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
     }
 }
 

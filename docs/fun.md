@@ -52,6 +52,23 @@ Three sizes of win, **one celebration per ride**: badge, then PR, then level (th
   total as it counts past the line (2.9 s), a PR's pop from its chip (2.3 s). None with Reduce Motion. Debug
   builds launched with `-burstDemo` show all three. Mock: the canvas's "Sixth pass".
 
+## Goal moments (10-12 Dec 2026)
+The goal's numbers moving is the biggest news a ride can carry, so it gets the existing treatments, no new cards:
+- **A step**: a ride that lifts a focus number (sustained power, punch...) to a new high since the goal began, by 1%
+  and at least 1 W, is a training win of kind `step` (`service._goal_steps`; each ride's numbers kept in
+  `goal_marks`, rides under 3 days old worked out again). Ranked goal > marker > step > week > job in the new-ride
+  moment ("Goal number up", "+3 W · aim 162"), with the badge-size burst.
+- **The ride page** leads the coach's read with "Your goal": "Sustained power up 3 W to 154 W. 8 W to your aim. About
+  0.2 km/h faster on your own." The after-ride notification says it too, in place of the tip.
+- **km/h**: the goal cards (You's and Coach's) say what sustained power is worth on your own, from your typical solo
+  speed when the goal began (median of flat-ish outdoor rides of 25 km+) and physics (`goals.speed_gain`).
+- **Raise the aim**: a passed aim offers two next ones (+4% and +10% for watts, rounded to 5); the baseline stays.
+  In You's goal card ⋯ menu and under Coach's met chip. The aim it passed stays in the ride's story
+  (`targets[m].met`). `PUT /v1/goals/current/aims/{marker}`.
+- **The Sunday review** says "Since your goal began: punch up 70 W, sustained power up 7 W."
+- The goal and fitness stay in You; Efforts has the collection and "Every ride adds up" (moved back from You,
+  12 Dec 2026).
+
 ## Holo cards
 A ride is holo when it set an **all-time best** (distance, climbing, time, speed, power) or a **first** (first
 100 km...), as of the ride's date. Climb times, home-loop laps and streaks don't count (too frequent). About 7 a

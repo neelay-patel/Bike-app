@@ -68,6 +68,16 @@ CREATE TABLE IF NOT EXISTS goals (
 );
 CREATE INDEX IF NOT EXISTS goals_user ON goals (user_id, active);
 
+-- The goal's focus numbers as they stood after each ride since the goal began (10 Dec 2026: a goal number going up
+-- is a moment of its own). Worked out once per ride, then kept.
+CREATE TABLE IF NOT EXISTS goal_marks (
+    user_id       INTEGER NOT NULL REFERENCES users(id),
+    goal_id       INTEGER NOT NULL,
+    ride_id       TEXT NOT NULL,
+    data          TEXT NOT NULL,        -- {marker: value}
+    PRIMARY KEY (user_id, goal_id, ride_id)
+);
+
 -- The ride that first reached each of a goal's markers (4 Dec 2026: training wins, a moment of their own). ride_id
 -- NULL: reached, but by no ride since the goal began. Worked out once, then kept.
 CREATE TABLE IF NOT EXISTS goal_wins (

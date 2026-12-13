@@ -323,6 +323,14 @@ def create_app(backend: Optional[Backend] = None) -> FastAPI:
         except ValueError as exc:
             raise HTTPException(400, str(exc))
 
+    @app.put("/v1/goals/current/aims/{marker}")
+    def raise_aim(marker: str, body: dict = Body(...), uid: int = Depends(user)):
+        """A new aim for one of the goal's numbers once it's passed its old one ({"target": 285})."""
+        try:
+            return be.raise_aim(uid, marker, body.get("target"))
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+
     @app.get("/v1/goals/current")
     def current_goal(uid: int = Depends(user)):
         """The active goal with its reveal and markers worked out from today's data, or 404 if none."""
