@@ -2596,8 +2596,17 @@ class Backend:
             g = gl.speed_gain(kmh["from_kmh"], w["before"], w["value"])
             if g and g["gain_kmh"] > 0:
                 line += f" About {g['gain_kmh']:.1f} km/h faster on your own."
+        # The ride page shows it as the goal card's row (13 Dec 2026): where the goal began, and for sustained
+        # power what this ride's number is worth on your own since then.
+        start = next((m.get("baseline") for m in goal.get("markers") or [] if m.get("id") == w["marker"]), None)
+        since = None
+        if w["marker"] == "sustained" and kmh and start:
+            since = gl.speed_gain(kmh["from_kmh"], start, w["value"])
+            if since and since["gain_kmh"] <= 0:
+                since = None
         return {"kind": w["kind"], "marker": w["marker"], "title": w["title"], "value": w["value"],
-                "before": w.get("before"), "target": w.get("target"), "unit": u, "line": line}
+                "before": w.get("before"), "target": w.get("target"), "unit": u, "line": line,
+                "start": start, "kmh": since}
 
     @staticmethod
     def _ride_zone2(c: dict, f: dict, intent: Optional[str], kind: Optional[str], jobs_done: list) -> Optional[dict]:

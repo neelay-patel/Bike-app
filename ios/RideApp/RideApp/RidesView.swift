@@ -365,6 +365,8 @@ struct RideDetailView: View {
     @State private var confirmShare = false
     @State private var shareImage: UIImage?
     @State private var confirmDelete = false
+    /// The coach's read of the ride: its goal row sits under the card, the rest further down.
+    @State private var note: TrainNote?
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
 
@@ -382,6 +384,9 @@ struct RideDetailView: View {
                 let earned = model.badgesEarned(on: ride.rideId)
                 let passed = model.levelsPassed(on: ride.rideId)
                 if !earned.isEmpty || !passed.isEmpty { BadgesEarned(badges: earned, levels: passed) }
+
+                // What the ride did for your goal, as your goal card's row (13 Dec 2026), when it moved a number.
+                if let g = note?.goal, g.value != nil { RideGoalRow(goal: g).transition(.opacity) }
 
                 // Then the scannable layer and the profiles: drag across them and the card's map follows.
                 if !profileChecked {
@@ -401,7 +406,7 @@ struct RideDetailView: View {
                 if profileChecked {
                     Group {
                         // The coach's read of the ride: what it counted as, one thing to try; ask about it.
-                        CoachsRead(rideId: ride.rideId,
+                        CoachsRead(rideId: ride.rideId, note: note,
                                    label: ride.date.formatted(.dateTime.weekday(.wide).day().month(.abbreviated)))
 
                         // What you did: the session's lines and planned against ridden (its charts only when
@@ -497,6 +502,10 @@ struct RideDetailView: View {
                 rideProfile = loaded
                 profileChecked = true
             }
+        }
+        .task(id: ride.rideId) {
+            let n = try? await APIClient().rideNote(ride.rideId)
+            withAnimation(.easeOut(duration: 0.35)) { note = n }
         }
         .onChange(of: scrub.idx) { _, i in moveDot(i) }
     }
@@ -1018,5 +1027,56 @@ struct PhaseLegend: View {
                 }
             }
         }
+    }
+}
+
+
+/// What a ride did for your goal (13 Dec 2026): your goal card's row from You, for the number this ride moved, as it
+/// stood after the ride. The number counts up from your best before it; the track runs from where the goal began to
+/// the aim (the one it passed, for a marker). Nothing new to design: the same panel, row and track as in You.
+struct RideGoalRow: View {
+    let goal: TrainNote.GoalMoment
+    @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var unit: String { goal.unit ?? "" }
+    private var decimals: Int { unit == "W" || unit == "%" ? 0 : 2 }
+    private var progress: Double? {
+        guard let v = goal.value, let t = goal.target, let s = goal.start, t > s else { return nil }
+        return (v - s) / (t - s)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            MonoLabel(goal.kind == "marker" ? "Your goal · aim passed" : "Your goal · a new high", color: Theme.cobaltSoft)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(goal.title).font(Theme.text(16, .semibold)).foregroundStyle(.white)
+                Spacer(minLength: 8)
+                if let v = goal.value {
+                    HStack(alignment: .firstTextBaseline, spacing: 3) {
+                        CountingText(value: shown ? v : (goal.before ?? goal.start ?? v), decimals: decimals)
+                            .font(Theme.hero(30)).foregroundStyle(.white)
+                            .animation(reduceMotion ? nil : .easeOut(duration: 1.3).delay(0.2), value: shown)
+                        Text(unit).font(Theme.text(12, .medium)).foregroundStyle(Theme.panelLabel)
+                    }
+                }
+            }
+            if let p = progress {
+                GoalTrack(progress: p, reached: p >= 1, start: goal.start, current: goal.value, target: goal.target,
+                          decimals: decimals, unit: unit, dark: true, on: shown,
+                          fill: reduceMotion ? nil : .easeOut(duration: 1.3).delay(0.2))
+            }
+            if let k = goal.kmh {
+                Text("About \(Format.number(k.gainKmh, decimals: 1)) km/h faster on your own since your goal began: \(Format.number(k.fromKmh, decimals: 1)) → \(Format.number(k.nowKmh, decimals: 1)) km/h.")
+                    .font(Theme.text(14)).foregroundStyle(.white.opacity(0.85))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .onFirstSeen { shown = true }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Your goal. \(goal.line)")
     }
 }

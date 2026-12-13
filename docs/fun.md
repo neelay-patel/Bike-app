@@ -58,8 +58,11 @@ The goal's numbers moving is the biggest news a ride can carry, so it gets the e
   and at least 1 W, is a training win of kind `step` (`service._goal_steps`; each ride's numbers kept in
   `goal_marks`, rides under 3 days old worked out again). Ranked goal > marker > step > week > job in the new-ride
   moment ("Goal number up", "+3 W · aim 162"), with the badge-size burst.
-- **The ride page** leads the coach's read with "Your goal": "Sustained power up 3 W to 154 W. 8 W to your aim. About
-  0.2 km/h faster on your own." The after-ride notification says it too, in place of the tip.
+- **The ride page** (13 Dec 2026) shows your goal card's row right under the ride card: "Your goal · a new high"
+  (or "aim passed"), the number counting up from your best before, the track from where the goal began to the aim,
+  and km/h since the goal began for sustained power. Only on rides that moved a goal number; the coach's read no
+  longer repeats it. The after-ride notification says it in a line ("Sustained power up 3 W to 154 W. 8 W to your
+  aim."), in place of the tip.
 - **km/h**: the goal cards (You's and Coach's) say what sustained power is worth on your own, from your typical solo
   speed when the goal began (median of flat-ish outdoor rides of 25 km+) and physics (`goals.speed_gain`).
 - **Raise the aim**: a passed aim offers two next ones (+4% and +10% for watts, rounded to 5); the baseline stays.

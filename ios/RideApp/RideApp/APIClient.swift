@@ -544,6 +544,14 @@ struct TrainNote: Decodable, Identifiable {
         let kind: String
         let title: String
         let line: String
+        /// The goal card's row on the ride page (13 Dec 2026): this ride's number, the best before it, the aim
+        /// (the one it passed, for a marker), where the goal began, and km/h since then for sustained power.
+        let value: Double?
+        let before: Double?
+        let target: Double?
+        let start: Double?
+        let unit: String?
+        let kmh: TrainGoal.Kmh?
     }
 
     struct Toward: Decodable { let sessionId: String; let title: String; let job: String?; let line: String }

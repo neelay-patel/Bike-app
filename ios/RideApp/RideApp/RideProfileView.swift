@@ -685,8 +685,9 @@ struct RepsPanel: View {
 /// then the full note, or ask the coach about this ride.
 struct CoachsRead: View {
     let rideId: String
+    /// Loaded by the ride page, which shows its goal row under the card (13 Dec 2026).
+    let note: TrainNote?
     let label: String
-    @State private var note: TrainNote?
 
     var body: some View {
         Group {
@@ -696,8 +697,9 @@ struct CoachsRead: View {
                         CoachDisc(size: 22)
                         MonoLabel("Coach's read")
                     }
-                    // What the ride did for the goal leads, when it moved one of its numbers (10 Dec 2026).
-                    if let g = n.goal { row("Your goal", g.line, Theme.cobalt) }
+                    // What the ride did for the goal: under the ride card now, as the goal card's row (13 Dec 2026);
+                    // here only from an older server that doesn't send the row's numbers.
+                    if let g = n.goal, g.value == nil { row("Your goal", g.line, Theme.cobalt) }
                     if let c = n.counted?.title ?? n.kindTitle { row("Counted as", c) }
                     if let t = n.toward?.line { row("Part of", t) }
                     if let a = n.against?.summary { row("Did", a) } else if let j = n.jobs?.summary { row("Did", j) }
@@ -720,7 +722,6 @@ struct CoachsRead: View {
                 Color.clear.frame(height: 0)
             }
         }
-        .task(id: rideId) { note = try? await APIClient().rideNote(rideId) }
     }
 
     private func row(_ k: String, _ v: String, _ color: Color = Theme.label) -> some View {

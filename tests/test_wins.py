@@ -86,6 +86,10 @@ def test_a_goal_number_rising_to_a_new_high_is_a_win(env, monkeypatch):
     m = be._goal_moment(uid, be._plan_context(uid), "c", {"kmh": {"from_kmh": 25.8}})
     assert m["kind"] == "step" and m["line"].startswith("Sustained power up 4 W to 154 W. 8 W to your aim. About 0.")
     assert m["line"].endswith("km/h faster on your own.")
+    # The ride page's goal row: where the goal began, and km/h since then (13 Dec 2026).
+    m = be._goal_moment(uid, be._plan_context(uid), "c", {"kmh": {"from_kmh": 25.8},
+                                                          "markers": [{"id": "sustained", "baseline": 147}]})
+    assert m["start"] == 147 and m["kmh"]["from_kmh"] == 25.8 and m["kmh"]["gain_kmh"] > 0
     assert be._goal_moment(uid, be._plan_context(uid), "b", {"kmh": None}) is None
 
 
