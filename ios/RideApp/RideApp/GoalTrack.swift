@@ -92,3 +92,50 @@ struct GoalTrack: View {
         return parts.joined(separator: ", ")
     }
 }
+
+
+// MARK: - Raising a passed aim (13 Dec 2026)
+
+/// "Raise the aim" on a goal number's row once it's past its aim, in You's goal card and Coach's: until you pick,
+/// it stays. Two next aims (a steady step, a big step) or keep the one you have.
+struct RaiseAimButton: View {
+    let marker: TrainGoal.Marker
+    @Binding var raising: TrainGoal.Marker?
+
+    var body: some View {
+        Button("Raise the aim") { raising = marker }
+            .buttonStyle(SecondaryButton(color: Theme.cobalt))
+            .accessibilityHint("Past your \(marker.name.lowercased()) aim: pick the next one, or keep it")
+    }
+}
+
+extension View {
+    /// The choices behind "Raise the aim": the two next aims, keep the one you have, or not now.
+    func raiseAimDialog(_ raising: Binding<TrainGoal.Marker?>, model: AppModel) -> some View {
+        let d = { (m: TrainGoal.Marker, v: Double) in Format.number(v, decimals: m.unit == "W" || m.unit == "%" ? 0 : 2) }
+        return confirmationDialog(raising.wrappedValue.map { "A new aim for \($0.name.lowercased())" } ?? "",
+                                  isPresented: Binding(get: { raising.wrappedValue != nil },
+                                                       set: { if !$0 { raising.wrappedValue = nil } }),
+                                  titleVisibility: .visible, presenting: raising.wrappedValue) { m in
+            ForEach(Array((m.nextAims ?? []).enumerated()), id: \.offset) { i, aim in
+                Button("\(d(m, aim)) \(m.unit) · \(i == 0 ? "a steady step" : "a big step")") {
+                    Task {
+                        try? await APIClient().raiseAim(m.id, to: aim)
+                        await model.refresh()
+                    }
+                }
+            }
+            if let t = m.target {
+                Button("Keep \(d(m, t)) \(m.unit)") {
+                    Task {
+                        try? await APIClient().keepAim(m.id)
+                        await model.refresh()
+                    }
+                }
+            }
+            Button("Not now", role: .cancel) {}
+        } message: { m in
+            Text("You're at \(d(m, m.current ?? 0)) \(m.unit), past your \(d(m, m.target ?? 0)) \(m.unit) aim. Pick the next one, or keep it and put the work elsewhere; your start stays where the goal began.")
+        }
+    }
+}

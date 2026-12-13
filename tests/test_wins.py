@@ -131,6 +131,25 @@ def test_a_passed_aim_can_be_raised(env, monkeypatch):
         [("b", "marker", 223)]
 
 
+
+def test_a_passed_aim_can_be_kept(env, monkeypatch):
+    """13 Dec 2026: the goal card asks to raise a passed aim until you pick; keeping it stops the asking, until the
+    aim changes."""
+    from rideengine.analysis import headline as hl
+    be, uid, client, _ = env
+    steps_setup(be, uid, monkeypatch, [150, 150, 150])
+    monkeypatch.setattr(be, "_goal_markers", type(be)._goal_markers.__get__(be))   # the real one, not the setup's
+    monkeypatch.setattr(hl, "four", lambda upto, day, goal, ftp: {"metrics": [
+        {"id": "punch", "label": "Punch", "plain": "Your best minute.", "unit": "W", "current": 273,
+         "target": (goal["targets"]["punch"])["target"], "focus": True}]})
+    aims = lambda: be._goal_markers(uid, be._plan_context(uid))["markers"][0]["next_aims"]
+    assert aims() == [285.0, 305.0]
+    assert client.post("/v1/goals/current/aims/nope/keep").status_code == 400
+    assert client.post("/v1/goals/current/aims/punch/keep").status_code == 200
+    assert aims() == []
+    assert client.put("/v1/goals/current/aims/punch", json={"target": 280}).status_code == 200
+    assert be._goal_markers(uid, be._plan_context(uid))["markers"][0]["target"] == 280
+
 def test_the_review_says_what_you_gained_since_the_goal_began():
     from backend.service import Backend
     goal = {"targets": {"sustained": {"baseline": 147}, "punch": {"baseline": 203}, "efficiency": {"baseline": 1.05}}}

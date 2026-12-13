@@ -1723,6 +1723,10 @@ struct APIClient {
         let body = try JSONSerialization.data(withJSONObject: ["target": target])
         _ = try await send(request("PUT", "v1/goals/current/aims/\(marker)", body: body))
     }
+    /// Keep a passed aim as it is: the goal card stops offering to raise it until the aim changes (13 Dec 2026).
+    func keepAim(_ marker: String) async throws {
+        _ = try await send(request("POST", "v1/goals/current/aims/\(marker)/keep"))
+    }
 
     func endGoal() async throws {
         _ = try await send(request("DELETE", "v1/goals/current"))

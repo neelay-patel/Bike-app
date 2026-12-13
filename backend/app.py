@@ -331,6 +331,14 @@ def create_app(backend: Optional[Backend] = None) -> FastAPI:
         except ValueError as exc:
             raise HTTPException(400, str(exc))
 
+    @app.post("/v1/goals/current/aims/{marker}/keep")
+    def keep_aim(marker: str, uid: int = Depends(user)):
+        """Keep a passed aim as it is: the goal card stops offering to raise it until the aim changes."""
+        try:
+            return be.keep_aim(uid, marker)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+
     @app.get("/v1/goals/current")
     def current_goal(uid: int = Depends(user)):
         """The active goal with its reveal and markers worked out from today's data, or 404 if none."""

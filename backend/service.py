@@ -1905,7 +1905,9 @@ class Backend:
                     "current": m["current"], "target": m.get("target"),
                     "baseline": (goal.get("targets", {}).get(m["id"]) or {}).get("baseline"),
                     "reached": bool(m["current"] and m.get("target") and m["current"] >= m["target"]),
-                    "next_aims": self._next_aims(m)}
+                    # Kept on purpose (13 Dec 2026): it stops asking until the aim changes.
+                    "next_aims": [] if (goal.get("targets", {}).get(m["id"]) or {}).get("kept") == m.get("target")
+                    else self._next_aims(m)}
                    for m in four["metrics"] if m.get("focus")]
         ready = date.fromisoformat(goal["ready_by"]) if goal.get("ready_by") else None
         return {"title": goal.get("title"), "words": goal.get("words"), "ready_by": goal.get("ready_by"),
@@ -1954,6 +1956,21 @@ class Backend:
             self.db.execute("UPDATE goals SET data = ? WHERE goal_id = ?", (json.dumps(goal), row["goal_id"]))
             self.db.execute("DELETE FROM goal_wins WHERE user_id = ? AND goal_id = ? AND marker = ?",
                             (user_id, row["goal_id"], marker))
+        return self._goal_markers(user_id, self._plan_context(user_id))
+
+    def keep_aim(self, user_id: int, marker: str) -> dict:
+        """The rider keeps a passed aim as it is (13 Dec 2026: "Keep 223, and put the work into sustained power"):
+        the goal card stops offering to raise it until the aim changes. Raises ValueError with a message to show."""
+        row = self._active_goal_row(user_id)
+        if row is None:
+            raise ValueError("No goal to change")
+        goal = json.loads(row["data"])
+        t = (goal.get("targets") or {}).get(marker)
+        if not t:
+            raise ValueError(f"The goal has no {marker!r} number")
+        goal["targets"][marker] = {**t, "kept": t.get("target")}
+        with self.lock:
+            self.db.execute("UPDATE goals SET data = ? WHERE goal_id = ?", (json.dumps(goal), row["goal_id"]))
         return self._goal_markers(user_id, self._plan_context(user_id))
 
     @staticmethod

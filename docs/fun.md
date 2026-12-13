@@ -66,8 +66,10 @@ The goal's numbers moving is the biggest news a ride can carry, so it gets the e
 - **km/h**: the goal cards (You's and Coach's) say what sustained power is worth on your own, from your typical solo
   speed when the goal began (median of flat-ish outdoor rides of 25 km+) and physics (`goals.speed_gain`).
 - **Raise the aim**: a passed aim offers two next ones (+4% and +10% for watts, rounded to 5); the baseline stays.
-  In You's goal card ⋯ menu and under Coach's met chip. The aim it passed stays in the ride's story
-  (`targets[m].met`). `PUT /v1/goals/current/aims/{marker}`.
+  A "Raise the aim" button sits on the passed number's row in You's goal card and Coach's (13 Dec 2026), until you
+  pick: 285 W (a steady step), 305 W (a big step), or keep 223 (`targets[m].kept`, stops asking until the aim
+  changes; `POST /v1/goals/current/aims/{marker}/keep`). Also in You's ⋯ menu and on the aim-passed moment. The aim
+  it passed stays in the ride's story (`targets[m].met`). `PUT /v1/goals/current/aims/{marker}`.
 - **The Sunday review** says "Since your goal began: punch up 70 W, sustained power up 7 W."
 - The goal and fitness stay in You; Efforts has the collection and "Every ride adds up" (moved back from You,
   12 Dec 2026).

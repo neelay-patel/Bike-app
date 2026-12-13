@@ -237,6 +237,8 @@ struct HeadlineCard: View {
     @State private var settingGoal = false
     @State private var confirmEnd = false
     @State private var shown = false
+    /// A passed aim being raised (13 Dec 2026): the button on its row.
+    @State private var raising: TrainGoal.Marker?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -285,7 +287,9 @@ struct HeadlineCard: View {
 
             VStack(spacing: 0) {
                 ForEach(Array(headline.metrics.enumerated()), id: \.element.id) { i, m in
-                    MetricRow(metric: m, shown: shown, open: open == m.id, order: i)
+                    MetricRow(metric: m, shown: shown, open: open == m.id, order: i,
+                              raise: model.today?.goal?.markers.first { $0.id == m.id && !($0.nextAims ?? []).isEmpty },
+                              raising: $raising)
                         .contentShape(Rectangle())
                         .onTapGesture { withAnimation(.snappy) { open = open == m.id ? nil : m.id } }
                     if i < headline.metrics.count - 1 { Rectangle().fill(Theme.panelLine).frame(height: 1) }
@@ -311,6 +315,7 @@ struct HeadlineCard: View {
         .background(Theme.panel, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .onFirstSeen { shown = true }   // each row counts up in turn (MetricRow)
         .sheet(isPresented: $settingGoal) { GoalFlow() }
+        .raiseAimDialog($raising, model: model)
         .confirmationDialog("End this goal?", isPresented: $confirmEnd, titleVisibility: .visible) {
             Button("End goal", role: .destructive) {
                 Task { await model.run("Couldn't end the goal") { try await APIClient().endGoal() } }
@@ -327,6 +332,9 @@ private struct MetricRow: View {
     let shown: Bool
     let open: Bool
     var order = 0
+    /// Past its aim and not yet raised or kept: "Raise the aim" sits under its track until you pick.
+    var raise: TrainGoal.Marker? = nil
+    @Binding var raising: TrainGoal.Marker?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Counts up from zero when the card comes into view, one row after another, like the tallies.
@@ -365,6 +373,7 @@ private struct MetricRow: View {
                           target: metric.target, decimals: metric.decimals, unit: metric.unit,
                           dark: true, on: shown, fill: count)
             }
+            if let m = raise { RaiseAimButton(marker: m, raising: $raising).padding(.top, 2) }
             if let pending = metric.pending {
                 Text(pending).font(Theme.text(12)).foregroundStyle(Theme.panelLabel)
                     .fixedSize(horizontal: false, vertical: true)
