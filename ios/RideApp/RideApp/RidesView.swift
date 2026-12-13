@@ -62,20 +62,20 @@ struct RidesView: View {
                             .font(Theme.text(15)).foregroundStyle(Theme.inkMuted)
                             .padding(.vertical, 24)
                     }
-                    // Your collection, fanned and folded, and every ride adding up: back in Efforts (12 Dec 2026),
-                    // with the rides they're made of. You keeps who you are and how you're doing.
-                    if !model.rides.isEmpty {
-                        YouCollection(onFold: {
-                            withAnimation(.snappy) { scroller.scrollTo("collection", anchor: .top) }
-                        })
-                        .id("collection").padding(.top, 14)
-                    }
+                    // Every ride adding up, then your collection, fanned and folded, at the foot: back in Efforts
+                    // (12 Dec 2026), with the rides they're made of. You keeps who you are and how you're doing.
                     if let you = model.you, you.all.rides > 0 {
                         SectionTitle("Every ride adds up")
                         let levels = model.collection?.levels?.tallies ?? []
                         AllTimeHero(tally: you.all, level: levels.first { $0.id == "km" })
                         TotalsPanel(you: you, levels: levels)
                         YearCompare(you: you)
+                    }
+                    if !model.rides.isEmpty {
+                        YouCollection(onFold: {
+                            withAnimation(.snappy) { scroller.scrollTo("collection", anchor: .top) }
+                        })
+                        .id("collection").padding(.top, 14)
                     }
                     GarminDerivedNote().padding(.top, 6)
                 }

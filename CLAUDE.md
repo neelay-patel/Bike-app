@@ -121,7 +121,7 @@ On Neelay's iPhone, all pushed to origin/main:
 - **Rohv** (1 Dec, was Kova): name in lower-case Plex Sans, icon B7 (a road zigzagging up to a yellow summit, on
   graphite), opening screen (the road draws, the summit lands, "rohv" rises), About Rohv. Trademark, domain and App
   Store name not yet checked.
-- **Efforts:** new efforts lead as their full ride card, this month in one line, today, then the collection and "Every ride adds up" (back from You, 12 Dec).
+- **Efforts:** new efforts lead as their full ride card, this month in one line, today, "Every ride adds up", then the collection at the foot (both back from You, 12 Dec).
 - **Train** (replaced Plan, 21 Nov; the method `docs/train-method.md`, build steps 1-6 done 23 Nov): the plan
   follows the riding. A week is a set of jobs (punch, top end, hold, long, easy) any fitting ride can do, counted
   whatever the workout and the day; partly done leaves the rest open; sessions grow from the evidence; the week

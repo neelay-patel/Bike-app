@@ -83,8 +83,8 @@ Built and on Neelay's iPhone (all pushed to origin/main):
   count in every tally, streak and Everest, split out as indoor (19 Nov; All Time shows outdoors/indoors). The tab:
   new efforts since you last looked lead as their full ride card (swipeable; tap it for the ride, with Share and
   "What you did"; no buttons under it since 20 Nov), this month in one slim line, today's line, the question about
-  the newest ride, then "Your collection" fanned (every effort's mini card by month when
-  opened) and "Every ride adds up" (all time, the tallies, this year so far), both back from You on 12 Dec 2026.
+  the newest ride, then "Every ride adds up" (all time, the tallies, this year so far) and, at
+  the foot, "Your collection" fanned (every effort's mini card by month when opened), both back from You on 12 Dec 2026.
 - **Ride card** (redone 19 Nov): dot-matrix numbers on graphite with the colour ribbon, the map on top outdoors, the
   indoor icon (and Climbed, when a ride game reports it) indoors. The collection's small cards match: route on blue;
   indoors on pale blue (cobaltSoft, 20 Nov; wine felt harsh) with Zwift's virtual route and world, else the
