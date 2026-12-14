@@ -63,6 +63,32 @@ def test_watts_at_zone_2_and_the_drift_check():
     assert zone2.trend([{**feat, "start": T0}], RNG)[0]["watts"] == 120
 
 
+def test_watts_at_zone_2_counts_steady_stretches_only_and_grows_week_by_week():
+    from datetime import date, timedelta
+    day = 86400
+
+    def feat(i, start, minutes, watts):
+        return {"ride_id": str(i), "start": start, "hr_hist": zone2.hist(ride([(minutes, 130)], power=watts))}
+    # Four weeks of steady rides at 120, 124, 126 and 128 W, and an interval session's 12 zone 2 minutes at 90 W:
+    # recoveries between efforts, where heart rate lags power, so they don't count.
+    feats = [feat(i, T0 + i * 7 * day, 40, w) for i, w in enumerate([120, 124, 126, 128])]
+    feats.append(feat(9, T0 + 22 * day, 12, 90))
+    assert [r["watts"] for r in zone2.steady_rides(feats, RNG)] == [120, 124, 126, 128]
+    assert zone2.watts([feats[-1]["hr_hist"]], RNG, min_s=zone2.STEADY_S) is None
+    today = date.fromtimestamp(T0 + 22 * day)
+    wk = zone2.weeks(feats, RNG, None, today, n=6)
+    assert len(wk) == 6 and wk[-1]["week"] == (today - timedelta(days=today.weekday())).isoformat()
+    assert wk[0]["watts"] is None                    # before the first ride
+    known = [w["watts"] for w in wk if w["watts"]]
+    assert known[0] == 120 and known[-1] == 124      # the last column: the 4 weeks ending this week, all four rides
+    assert zone2.base_line(wk, 4).startswith("Up 4 W in")
+    assert zone2.usual(feats, RNG, T0 + 21 * day) == 123    # the 4 weeks before a ride: 120, 124 and 126 W
+    assert zone2.base_line([{"watts": 130}, {"watts": 131}], 3).startswith("Holding at about 131 W")
+    assert zone2.base_line([{"watts": 124}] * 4, 1).startswith("124 W so far")   # one ride fills four columns
+    assert zone2.base_line([{"watts": None}], 0) is None
+    assert [m["watts"] for m in zone2.trend(feats, RNG)] and 90 not in [m["watts"] for m in zone2.trend(feats, RNG)]
+
+
 def test_the_words_only_where_zone_2_was_the_point():
     s = {"in": 52, "above": 31, "below": 17, "minutes": 80, "in_min": 42}
     assert "31% above zone 2" in zone2.ride_line(s, RNG, "endurance") and "low gear" in zone2.ride_line(s, RNG, "long")
@@ -82,6 +108,6 @@ def test_the_riders_own_range_and_the_zone_2_page(env):
     assert client.put("/v1/me", json={"zone2": "fast"}).status_code == 400
     assert client.put("/v1/me", json={"zone2": "120-135"}).json()["zone2"] == "120-135"
     z = client.get("/v1/train/zone2").json()
-    assert z["range"] == [120, 135] and z["source"] == "yours"
+    assert z["range"] == [120, 135] and z["source"] == "yours" and "base" in z
     assert be._plan_context(uid)["hr_zones"] is None or be._plan_context(uid)["hr_zones"]["Z2"] == [120, 135]
     assert client.put("/v1/me", json={"zone2": None}).json()["zone2"] is None

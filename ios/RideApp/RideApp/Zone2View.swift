@@ -83,13 +83,37 @@ struct Zone2RideCard: View {
                 if let l = split.line {
                     Text(l).font(Theme.text(14)).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
                 }
-                if let w = split.watts {
-                    Text("\(w) W on average while in zone 2.").font(Theme.text(13)).foregroundStyle(Theme.inkMuted)
-                }
+                if let w = split.watts { Zone2WattsRow(watts: w, usual: split.usual, line: split.wattsLine) }
             }
             .padding(16).frame(maxWidth: .infinity, alignment: .leading).surfaceCard(radius: 22)
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// A ride's watts at zone 2 against its 4 weeks before (14 Dec 2026): only from a steady stretch, 20 minutes or more.
+struct Zone2WattsRow: View {
+    let watts: Int
+    let usual: Int?
+    let line: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Divider().overlay(Theme.line)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("\(watts)").font(Theme.hero(34)).foregroundStyle(Theme.cobalt)
+                Text("W at zone 2").font(Theme.text(15, .medium)).foregroundStyle(Theme.ink)
+                Spacer()
+                if let u = usual {
+                    let d = watts - u
+                    MonoLabel(abs(d) < 2 ? "your usual \(u)" : "\(d > 0 ? "+" : "−")\(abs(d)) on your \(u)",
+                              color: d >= 2 ? Theme.cobalt : Theme.label)
+                }
+            }
+            if let line {
+                Text(line).font(Theme.text(14)).foregroundStyle(Theme.inkSoft).fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 }
 
@@ -140,6 +164,7 @@ struct Zone2View: View {
                 Text("Zone 2").font(Theme.heading(40)).foregroundStyle(Theme.ink).padding(.horizontal, 4)
                 if let z {
                     range(z)
+                    if let b = z.base { base(b, z) }
                     if let c = z.check {
                         card {
                             VStack(alignment: .leading, spacing: 6) {
@@ -159,7 +184,6 @@ struct Zone2View: View {
                             }
                         }
                     }
-                    if let t = z.trend, !t.isEmpty { trend(t) }
                     why
                 } else if let error {
                     Text(error).font(Theme.text(13)).foregroundStyle(Theme.heart)
@@ -205,40 +229,66 @@ struct Zone2View: View {
         .background(Theme.panel, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
-    /// Watts at zone 2, month by month: bars, the latest in cobalt. One month: the number, and the trend to come.
-    private func trend(_ t: [TrainZone2.Month]) -> some View {
-        let top = Double(t.map(\.watts).max() ?? 1)
-        let low = Double(t.map(\.watts).min() ?? 0) * 0.8
-        return card {
-            VStack(alignment: .leading, spacing: 10) {
-                MonoLabel("Watts at zone 2")
-                if t.count == 1, let m = t.first {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text("\(m.watts)").font(Theme.hero(34)).foregroundStyle(Theme.ink)
-                        Text("W in \(month(m.month, long: true))").font(Theme.text(15, .medium)).foregroundStyle(Theme.ink)
-                    }
-                    Text("The power you hold at an easy zone 2 heart rate. Next month's number starts the trend: it rising is your base growing.")
-                        .font(Theme.text(13)).foregroundStyle(Theme.inkMuted).fixedSize(horizontal: false, vertical: true)
-                } else {
-                    Text("The power you hold at the same easy heart rate. It rising is your base growing.")
-                        .font(Theme.text(13)).foregroundStyle(Theme.inkMuted).fixedSize(horizontal: false, vertical: true)
-                    HStack(alignment: .bottom, spacing: 10) {
-                        ForEach(Array(t.enumerated()), id: \.element.id) { i, m in
-                            VStack(spacing: 4) {
-                                Text("\(m.watts)").font(Theme.mono(11)).foregroundStyle(Theme.ink)
-                                RoundedRectangle(cornerRadius: 4)
-                                    .fill(i == t.count - 1 ? inside : below)
-                                    .frame(width: 40, height: max(8, 90 * (Double(m.watts) - low) / max(1, top - low)))
-                                Text(month(m.month)).font(Theme.mono(10)).foregroundStyle(Theme.label)
+    /// Watts at zone 2 as a number to grow (14 Dec 2026, canvas board 4 "B"): weeks of dots in the fitness card's
+    /// look, each the 4 weeks ending that week, this week in yellow; the sentence; the months; the steady rides.
+    private func base(_ b: TrainZone2.Base, _ z: TrainZone2) -> some View {
+        let vals = b.weeks.map { $0.watts.map(Double.init) }
+        let known = vals.compactMap { $0 }
+        let best = vals.indices.max { (vals[$0] ?? 0) < (vals[$1] ?? 0) } ?? 0
+        let row = RecoverySummary.Fitness.Row(
+            kind: "zone2_watts", name: "Watts at zone 2", short: "W at zone 2", sub: "", weeks: vals,
+            now: Double(b.now), then: nil, thenMonth: "", thenIndex: -1, best: known.max() ?? 0, bestIndex: best,
+            unit: "W", decimals: 0, higherIsBetter: true, status: "steady", direction: "flat", word: "", text: "")
+        return VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 12) {
+                MonoLabel("Watts at zone 2 · your base", color: Theme.panelLabel)
+                // 14 weeks across the card; weeks before your first steady ride are a faint baseline. The scale
+                // starts 10% under your lowest week, so 5 W looks like 5 W.
+                DotWeeks(row: row, rows: 8, dot: 7, gap: 3, now: FitnessColors.yellow, dim: Color(hex: 0xE6DEDF),
+                         then: Color(hex: 0xE6DEDF), best: nil, floor: (known.min() ?? 0) * 0.9,
+                         emptyDot: Color.white.opacity(0.16))
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("\(b.now)").font(Theme.hero(40)).foregroundStyle(.white)
+                    Text(z.range.map { "W at \($0[0])–\($0[1]) bpm" } ?? "W").font(Theme.text(15, .medium))
+                        .foregroundStyle(Theme.panelLabel)
+                }
+                if let l = b.line {
+                    Text(l).font(Theme.text(14)).foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
+                }
+                if let t = z.trend, !t.isEmpty {
+                    Text(t.map { "\(month($0.month).uppercased()) \($0.watts) W" }.joined(separator: "  ·  "))
+                        .font(Theme.mono(11)).foregroundStyle(Theme.panelLabel)
+                }
+                Text("Steady rides on the trainer: 20 minutes or more in zone 2. Interval days don't count; their easy minutes are recoveries.")
+                    .font(Theme.text(12)).foregroundStyle(Theme.panelLabel).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(18).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            if !b.rides.isEmpty {
+                card {
+                    VStack(alignment: .leading, spacing: 10) {
+                        MonoLabel("Your steady rides")
+                        let top = b.rides.map(\.watts).max()
+                        ForEach(b.rides) { r in
+                            HStack {
+                                Text("\(day(r.date)) · \(r.minutes) min").font(Theme.text(15)).foregroundStyle(Theme.ink)
+                                Spacer()
+                                Text("\(r.watts) W").font(Theme.text(15, .semibold))
+                                    .foregroundStyle(r.watts == top ? Theme.cobalt : Theme.ink)
                             }
-                            .frame(maxWidth: .infinity)
                         }
                     }
-                    .frame(height: 130, alignment: .bottom)
                 }
-                Text("Rides with power only (the trainer, for now).").font(Theme.text(12)).foregroundStyle(Theme.label)
             }
         }
+    }
+
+    private func day(_ iso: String) -> String {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd"
+        f.locale = Locale(identifier: "en_US_POSIX")
+        guard let d = f.date(from: iso) else { return iso }
+        return d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
     }
 
     private var why: some View {

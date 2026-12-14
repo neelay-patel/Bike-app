@@ -12,19 +12,25 @@ zone2_range(...)    -> the rider's range and where it came from.
 split(hists, rng)   -> % of moving time in zone 2, above and below.
 watts(hists, rng)   -> average watts while heart rate was in zone 2 (the proof it's working, when it rises).
 trend(feats, rng)   -> watts at zone 2, month by month.
+steady_rides(...)   -> rides with STEADY_S or more in zone 2 with power: the only ones a fair base number counts.
+weeks(...)          -> watts at zone 2 week by week (each the 4 weeks ending that week), for the dots.
+usual(...)          -> the 4 weeks before a ride, to say how its watts at zone 2 compare.
+base_line(...)      -> the weeks in one sentence.
 check(feats, rng)   -> what the latest steady ride says about the range.
 ride_line(...)      -> after a ride: one line, only where zone 2 was the point.
 week_line(...)      -> the week's share.
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime, time, timedelta
 
 HRR = (0.60, 0.70)     # zone 2 as a share of heart rate reserve
 DRIFT_OK = 5.0         # % heart-rate drift at steady power: under this, the ride stayed aerobic (Friel's decoupling)
 STEADY_MIN = 40        # minutes of steady pedalling after the warm-up, for a drift check
 WARMUP_S = 600
 NEAR = 6               # bpm above the range a steady ride can still say "your zone 2 may reach higher"
+STEADY_S = 20 * 60     # a ride's watts at zone 2 count with 20 minutes or more in the zone: in an interval session the
+                       # zone 2 minutes are recoveries, where heart rate lags power, and they'd pull the number down
 EASY_SHARE = 80        # % of a week's riding at zone 2 or easier that polarized training points to (`easy-most`)
 
 
@@ -162,19 +168,68 @@ def watts(hists: list[dict | None], rng: list, min_s: int = 15 * 60) -> dict | N
     return {"watts": round(ws / sec), "minutes": round(sec / 60)} if sec >= min_s else None
 
 
+def _steady(feats: list[dict], rng: list) -> list[dict]:
+    return [f for f in feats if f.get("hr_hist") and "ps" in f["hr_hist"]
+            and watts([f["hr_hist"]], rng, min_s=STEADY_S)]
+
+
+def steady_rides(feats: list[dict], rng: list) -> list[dict]:
+    """Rides with power and STEADY_S or more in zone 2, oldest first: {"ride_id", "start", "watts", "minutes"}."""
+    return [{"ride_id": f["ride_id"], "start": f["start"], **watts([f["hr_hist"]], rng, min_s=STEADY_S)}
+            for f in sorted(_steady(feats, rng), key=lambda f: f["start"])]
+
+
 def trend(feats: list[dict], rng: list, tz=None, months: int = 6) -> list[dict]:
-    """Watts at zone 2, month by month (rides with power), the last `months` months that have any."""
+    """Watts at zone 2, month by month (steady rides with power), the last `months` months that have any."""
     by: dict[str, list] = {}
-    for f in feats:
-        h = f.get("hr_hist")
-        if h and "ps" in h:
-            by.setdefault(datetime.fromtimestamp(f["start"], tz).strftime("%Y-%m"), []).append(h)
+    for f in _steady(feats, rng):
+        by.setdefault(datetime.fromtimestamp(f["start"], tz).strftime("%Y-%m"), []).append(f["hr_hist"])
     out = []
     for m in sorted(by):
-        w = watts(by[m], rng)
+        w = watts(by[m], rng, min_s=STEADY_S)
         if w:
             out.append({"month": m, **w})
     return out[-months:]
+
+
+def weeks(feats: list[dict], rng: list, tz, today: date, n: int = 14) -> list[dict]:
+    """Watts at zone 2 for each of the last `n` weeks (Monday starts), each the 4 weeks ending that week so one
+    ride doesn't swing it, from steady rides only: {"week", "watts", "minutes"}, watts None with none in them."""
+    steady = _steady(feats, rng)
+    monday = today - timedelta(days=today.weekday())
+    out = []
+    for k in range(n - 1, -1, -1):
+        ws = monday - timedelta(weeks=k)
+        a = datetime.combine(ws - timedelta(weeks=3), time(), tz).timestamp()
+        b = datetime.combine(ws + timedelta(days=7), time(), tz).timestamp()
+        w = watts([f["hr_hist"] for f in steady if a <= f["start"] < b], rng, min_s=STEADY_S)
+        out.append({"week": ws.isoformat(), "watts": w["watts"] if w else None, "minutes": w["minutes"] if w else 0})
+    return out
+
+
+def usual(feats: list[dict], rng: list, before: float) -> int | None:
+    """Watts at zone 2 over the steady rides in the 4 weeks before `before` (a timestamp)."""
+    w = watts([f["hr_hist"] for f in _steady(feats, rng) if before - 28 * 86400 <= f["start"] < before], rng,
+              min_s=STEADY_S)
+    return w["watts"] if w else None
+
+
+def base_line(wk: list[dict], rides: int) -> str | None:
+    """The weeks in a sentence: against the first week with a number. `rides`: steady rides so far (one ride fills
+    four weeks' columns, so it's no trend)."""
+    known = [w["watts"] for w in wk if w["watts"]]
+    if not known:
+        return None
+    now, first = known[-1], known[0]
+    if rides < 2 or len(known) < 2:
+        return f"{now} W so far. Each steady ride adds to it: the trend starts in a few weeks."
+    d = now - first
+    if d >= 2:
+        return f"Up {d} W in {len(known)} weeks at the same easy heart rate: your base is growing."
+    if d <= -2:
+        return (f"Down {-d} W in {len(known)} weeks. Tired legs, heat or a hard block pull it down for a while; "
+                "easy riding brings it back.")
+    return f"Holding at about {now} W. A base grows over months, not rides."
 
 
 def check(feats: list[dict], rng: list, tz=None) -> dict | None:

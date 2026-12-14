@@ -110,7 +110,12 @@ Neelay's call: use the term **zone 2**, the one zone name every rider knows; pla
 - **The plan:** Endurance is now **Zone 2**; the long ride is zone 2 the whole way. On the Watch, zone 2 riding of 10
   min or more has heart rate as the ceiling (a nudge when you pass the top, never for riding easier); watts stay
   the target for the hard work. Recoveries inside sets keep no alert.
-- **The proof it works:** watts at zone 2 heart rate, month by month (rides with power: the trainer, for now).
+- **The proof it works:** watts at zone 2 heart rate, your base (rides with power: the trainer, for now). Only
+  steady stretches count (`zone2.STEADY_S`, 20 minutes or more in zone 2 in a ride): in an interval session the zone 2
+  minutes are recoveries, where heart rate lags power, and they'd pull the number down (14 Dec 2026: a Surges ride's
+  16 minutes read 108 W against a usual 126). Each ride's zone 2 card says its watts against the 4 weeks before;
+  the Zone 2 page shows 14 weeks of dots (each the 4 weeks ending that week, the scale starting 10% under the lowest
+  so a small change looks small), one sentence, the months, and the latest steady rides. Canvas board 4 (A and B).
 - **The AI coach** gets the split as percentages, never the range (it's worked out from resting heart rate).
 
 ## The rules

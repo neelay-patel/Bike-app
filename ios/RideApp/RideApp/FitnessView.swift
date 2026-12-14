@@ -83,6 +83,10 @@ struct DotWeeks: View {
     var then = FitnessColors.then
     var best: Color? = FitnessColors.yellow
     var columnGap: CGFloat? = nil
+    /// The scale's foot, below the lowest week, so a small change isn't drawn as a big one (zone 2 watts, 14 Dec 2026).
+    var floor: Double? = nil
+    /// A week with no number shows one dot of this colour, a baseline, instead of nothing.
+    var emptyDot: Color? = nil
     @State private var shown = false
 
     private var start: Int { last.map { max(0, row.weeks.count - $0) } ?? 0 }
@@ -90,7 +94,7 @@ struct DotWeeks: View {
     var body: some View {
         let weeks = Array(row.weeks[start...])
         let known = weeks.compactMap { $0 }
-        let lo = known.min() ?? 0, hi = known.max() ?? 1
+        let lo = min(floor ?? .infinity, known.min() ?? 0), hi = known.max() ?? 1
         HStack(alignment: .bottom, spacing: columnGap ?? 0) {
             ForEach(weeks.indices, id: \.self) { j in
                 let i = start + j
@@ -103,6 +107,7 @@ struct DotWeeks: View {
                             .fill(k == 0 && i == row.bestIndex && !isLast && best != nil ? best! : base)
                             .frame(width: dot, height: dot)
                     }
+                    if n == 0, let emptyDot { Circle().fill(emptyDot).frame(width: dot, height: dot) }
                 }
                 .frame(maxWidth: columnGap == nil ? .infinity : nil)
                 .scaleEffect(x: 1, y: shown ? 1 : 0.01, anchor: .bottom)

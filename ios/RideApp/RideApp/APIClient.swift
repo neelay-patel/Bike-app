@@ -631,8 +631,11 @@ struct Zone2Split: Decodable, Hashable {
     let minutes: Int
     let bpm: [Int]
     let line: String?
-    /// Average watts while heart rate was in zone 2 (rides with power).
+    /// Average watts while heart rate was in zone 2 (rides with power, 20 minutes or more in the zone).
     let watts: Int?
+    /// The 4 weeks before the ride, and the sentence comparing them (14 Dec 2026).
+    var usual: Int? = nil
+    var wattsLine: String? = nil
 }
 
 /// GET /v1/train/zone2: the rider's range and where it came from, what the latest steady ride says about it,
@@ -647,6 +650,23 @@ struct TrainZone2: Decodable {
     let check: Check?
     let week: Zone2Split?
     let trend: [Month]?
+    /// Watts at zone 2 as a number to grow (14 Dec 2026): weeks of dots, a sentence, the latest steady rides.
+    var base: Base? = nil
+
+    struct Base: Decodable {
+        let weeks: [Week]
+        let now: Int
+        let line: String?
+        let rides: [Ride]
+        struct Week: Decodable { let week: String; let watts: Int?; let minutes: Int }
+        struct Ride: Decodable, Identifiable {
+            var id: String { rideId }
+            let rideId: String
+            let date: String
+            let watts: Int
+            let minutes: Int
+        }
+    }
 
     struct Check: Decodable { let rideId: String; let date: String; let verdict: String; let line: String }
     struct Month: Decodable, Identifiable {

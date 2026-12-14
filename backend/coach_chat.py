@@ -246,7 +246,7 @@ class Rider:
         if measure == "zone2_watts":
             if not self.z2:
                 return None
-            z = zone2.watts([f.get("hr_hist")], self.z2, min_s=10 * 60)
+            z = zone2.watts([f.get("hr_hist")], self.z2, min_s=zone2.STEADY_S)
             return z["watts"] if z else None
         if measure == "hr_drift":
             d = f.get("z2_drift")
@@ -616,7 +616,7 @@ class Tools:
         sp = zone2.split([f.get("hr_hist")], z2) if z2 else None
         if not sp:
             return None
-        w = zone2.watts([f.get("hr_hist")], z2, min_s=10 * 60)
+        w = zone2.watts([f.get("hr_hist")], z2, min_s=zone2.STEADY_S)
         return {"in": sp["in"], "above": sp["above"], "below": sp["below"], "minutes": sp["minutes"],
                 "bpm": list(z2), "line": None, "watts": w["watts"] if w else None}
 

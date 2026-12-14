@@ -2525,7 +2525,22 @@ class Backend:
                 "talk": "Easy enough to talk in full sentences.",
                 "check": zone2.check(c["feats"], z["bpm"], c["tz"]),
                 "week": self._week_zone2(c, monday),
-                "trend": zone2.trend(c["feats"], z["bpm"], c["tz"])}
+                "trend": zone2.trend(c["feats"], z["bpm"], c["tz"]),
+                "base": self._base(c, z["bpm"])}
+
+    @staticmethod
+    def _base(c: dict, rng: list) -> Optional[dict]:
+        """Watts at zone 2 as a number to grow (14 Dec 2026): weeks of dots, the sentence, the latest steady rides."""
+        from rideengine.analysis import zone2
+        rides = zone2.steady_rides(c["feats"], rng)
+        if not rides:
+            return None
+        wk = zone2.weeks(c["feats"], rng, c["tz"], c["today"])
+        known = [w["watts"] for w in wk if w["watts"]]
+        return {"weeks": wk, "now": known[-1] if known else rides[-1]["watts"], "line": zone2.base_line(wk, len(rides)),
+                "rides": [{"ride_id": r["ride_id"],
+                           "date": datetime.fromtimestamp(r["start"], c["tz"]).date().isoformat(),
+                           "watts": r["watts"], "minutes": r["minutes"]} for r in reversed(rides[-5:])]}
 
     def _ridden_against(self, user_id: int, c: dict, session: dict, work: Optional[dict], ride_id: str,
                         then: Optional[float] = None) -> Optional[dict]:
@@ -2702,9 +2717,24 @@ class Backend:
         point = intent or kind
         if intent is None and kind in (None, "mixed"):
             point = "long" if "long" in jobs_done else "endurance" if "easy" in jobs_done else None
-        w = zone2.watts([f["hr_hist"]], rng, min_s=10 * 60)
+        # Watts at zone 2 only from a steady stretch (zone2.STEADY_S), against the 4 weeks before (14 Dec 2026).
+        w = zone2.watts([f["hr_hist"]], rng, min_s=zone2.STEADY_S)
+        usual = wline = None
+        if w:
+            before = [g for g in c["feats"] if g["start"] < f["start"] and g["ride_id"] != f["ride_id"]]
+            usual = zone2.usual(before, rng, f["start"])
+            prev = zone2.steady_rides(before, rng)
+            wline = f"{w['minutes']} of {sp['minutes']} minutes at an easy heart rate"
+            if usual is None:
+                wline += ": the start of your trend."
+            else:
+                d = w["watts"] - usual
+                wline += (f", about your usual." if abs(d) < 2 else
+                          f", {abs(d)} W {'above' if d > 0 else 'below'} your usual.")
+            if len(prev) >= 3 and w["watts"] > max(r["watts"] for r in prev):
+                wline += " Your best steady stretch yet."
         return {**sp, "bpm": rng, "line": zone2.ride_line(sp, rng, point, bool(f.get("indoor"))),
-                "watts": (w or {}).get("watts")}
+                "watts": (w or {}).get("watts"), "usual": usual, "watts_line": wline}
 
     def _story_facts(self, c: dict, f: dict, d: date, note: dict, goal: Optional[dict]) -> dict:
         BUILDS = {"surges": "punch: answering accelerations and closing gaps",
