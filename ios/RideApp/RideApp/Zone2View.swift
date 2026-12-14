@@ -72,8 +72,14 @@ struct Zone2RideCard: View {
     var body: some View {
         NavigationLink { Zone2View() } label: {
             VStack(alignment: .leading, spacing: 10) {
-                MonoLabel("Zone 2")
-                Zone2Numbers(split: split)
+                // The range and an arrow in the header, as on Coach's weekly card (14 Dec 2026): it opens the page.
+                HStack {
+                    MonoLabel("Zone 2")
+                    Spacer()
+                    Text("\(split.bpm.first ?? 0)–\(split.bpm.last ?? 0) bpm").font(Theme.mono(11)).foregroundStyle(Theme.label)
+                    Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.label)
+                }
+                Zone2Numbers(split: split, showRange: false)
                 if let l = split.line {
                     Text(l).font(Theme.text(14)).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
                 }

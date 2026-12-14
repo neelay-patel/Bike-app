@@ -108,7 +108,7 @@ struct BigMomentView: View {
         switch moment.kind {
         case .ribbon: RibbonScene(t: t, size: size, text: moment.label, still: reduceMotion)
         case .bloom: BloomScene(t: t, size: size, still: reduceMotion).accessibilityLabel(moment.label)
-        case .summit: SummitScene(t: t, size: size, win: moment.win, kmh: model.today?.goal?.kmh, still: reduceMotion,
+        case .summit: SummitScene(t: t, size: size, win: moment.win, kmh: model.today?.goal?.markers.first { $0.name == moment.win?.title }?.id == "sustained" ? model.today?.goal?.kmh : nil, still: reduceMotion,
                                   close: close)
         case .card: GoalCardScene(t: t, size: size, win: moment.win, still: reduceMotion, close: close)
         }
@@ -217,41 +217,39 @@ private struct SummitScene: View {
     let still: Bool
     let close: () -> Void
 
-    /// Rohv's road, as on the canvas (a 390 × 844 phone), scaled to this one.
-    private func road(_ s: CGSize) -> Path {
-        let pts: [(Double, Double)] = [(40, 540), (300, 470), (80, 400), (310, 330), (150, 270), (215, 205)]
-        var p = Path()
-        for (i, q) in pts.enumerated() {
-            let pt = CGPoint(x: q.0 / 390 * s.width, y: q.1 / 844 * s.height)
-            if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
-        }
-        return p
-    }
+    /// Rohv's own mark (14 Dec 2026: the first Summit was a hand-drawn zigzag that read as cheap next to the logo):
+    /// on graphite, as the opening screen draws it, each leg a little quicker as the road narrows, then the summit
+    /// lands with its ring. The number counts up under it.
+    private static let legs: [(start: Double, ms: Double)] = [(150, 500), (610, 420), (990, 340), (1290, 280)]
+    private static let landing = 1560.0
 
     var body: some View {
         let ms = still ? 10_000 : t * 1000
-        let summit = CGPoint(x: 215 / 390 * size.width, y: 205 / 844 * size.height)
-        let r = 16 * ease((ms - 1000) / 250) * (1 + 0.25 * sin(min(max((ms - 1000) / 400, 0), 1) * .pi))
-        let ring = 16 + 70 * ease((ms - 1050) / 900)
-        let ringO = ms > 1050 ? max(0, 1 - (ms - 1050) / 900) : 0
+        let drawn = Self.legs.map { CGFloat(ease((ms - $0.start) / $0.ms)) }
+        let dot = CGFloat(still ? 1 : spring((ms - Self.landing) / 420))
+        let ringT = CGFloat(min(max((ms - Self.landing - 150) / 900, 0), 1))
+        let mark = min(size.width * 0.5, size.height * 0.26)
         ZStack {
-            Theme.ground.opacity(0.96 * ease(ms / 300))
-            road(size).trim(from: 0, to: ease((ms - 150) / 900))
-                .stroke(Theme.ink, style: StrokeStyle(lineWidth: 12, lineCap: .round, lineJoin: .round))
-            Circle().stroke(Theme.stripes[3], lineWidth: 3).frame(width: ring * 2, height: ring * 2)
-                .opacity(ringO).position(summit)
-            Circle().fill(Theme.stripes[3]).frame(width: r * 2, height: r * 2).position(summit)
+            Theme.panel.opacity(ease(ms / 300))
+            RohvMark(size: mark, drawn: drawn, dot: dot, ringT: still ? 0 : ringT)
+                .position(x: size.width / 2, y: size.height * 0.3)
             words(ms).frame(width: size.width - 48)
-                .position(x: size.width / 2, y: 590 / 844 * size.height + 70)
-                .opacity(ease((ms - 1100) / 500))
-            Text("Tap to close").font(Theme.text(13)).foregroundStyle(Theme.label)
+                .position(x: size.width / 2, y: size.height * 0.3 + mark / 2 + 150)
+                .opacity(ease((ms - 1700) / 500))
+            Text("Tap to close").font(Theme.text(13)).foregroundStyle(Theme.panelLabel)
                 .position(x: size.width / 2, y: size.height - 60)
-                .opacity(ease((ms - 1800) / 400))
+                .opacity(ease((ms - 2300) / 400))
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { close() }
+    }
+
+    /// The summit's landing: a little past full size, then settling (the opening's spring, on this clock).
+    private func spring(_ x: Double) -> Double {
+        guard x > 0 else { return 0 }
+        return x >= 1.6 ? 1 : 1 - exp(-5 * x) * cos(7.5 * x)
     }
 
     private var unit: String { win?.unit ?? "" }
@@ -260,21 +258,21 @@ private struct SummitScene: View {
 
     @ViewBuilder private func words(_ ms: Double) -> some View {
         VStack(spacing: 6) {
-            MonoLabel("\(win?.title ?? "Your goal") · your goal", color: Theme.label)
+            MonoLabel("\(win?.title ?? "Your goal") · your goal", color: Theme.panelLabel)
             if let v = win?.value {
                 let from = win?.before ?? v
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(n(from + (v - from) * ease((ms - 1150) / 1100)))
+                    Text(n(from + (v - from) * ease((ms - 1750) / 1100)))
                     Text(unit)
                 }
-                .font(Theme.hero(64)).foregroundStyle(Theme.cobalt).monospacedDigit()
+                .font(Theme.hero(64)).foregroundStyle(.white).monospacedDigit()
             }
             if let line = upLine {
-                Text(line).font(Theme.heading(26)).foregroundStyle(Theme.ink).multilineTextAlignment(.center)
+                Text(line).font(Theme.heading(26)).foregroundStyle(Theme.stripes[3]).multilineTextAlignment(.center)
             }
             if let k = kmh, k.gainKmh > 0.05 {
                 Text("About \(Format.number(k.gainKmh, decimals: 1)) km/h faster on your own since your goal began: \(Format.number(k.fromKmh, decimals: 1)) → \(Format.number(k.nowKmh, decimals: 1)).")
-                    .font(Theme.text(14)).foregroundStyle(Theme.inkMuted).multilineTextAlignment(.center)
+                    .font(Theme.text(14)).foregroundStyle(Theme.panelLabel).multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -398,8 +396,8 @@ private struct GoalCardScene: View {
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             after(0.12) { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
         case .summit:
-            MomentSound.shared.chime(at: 0.85, sparkle: false)
-            after(1.0) { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+            MomentSound.shared.chime(at: 1.25, sparkle: false)     // the high note as the summit lands (1.56 s)
+            after(1.6) { UINotificationFeedbackGenerator().notificationOccurred(.success) }
         case .card:
             MomentSound.shared.chime(at: 0.1, sparkle: true)
             after(0.25) { UINotificationFeedbackGenerator().notificationOccurred(.success) }

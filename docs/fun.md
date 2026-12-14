@@ -73,6 +73,8 @@ The goal's numbers moving is the biggest news a ride can carry, so it gets the e
 - **The Sunday review** opens with the gains ledger (13 Dec 2026, `GainsPanel`, the panel of "Every ride adds up"):
   "Since you set your goal", each focus number that rose, biggest first, counting up ("+70 W · Aim passed.",
   "+7 W · 8 W to 162."), sustained power in km/h on your own, and the km and rides since (indoor counted).
+  Under it, from 18:00 Sunday, next week as Coach's week strip ("Next week · 4 rides", opening the plan): the coach
+  plans it with the review (docs/train-method.md).
   Body numbers stay out of it (recovery is in Coach). Older builds still get the line "Since your goal began:
   punch up 70 W, sustained power up 7 W." (`gains.line`, which the panel leaves out of the lines).
 - The goal and fitness stay in You; Efforts has the collection and "Every ride adds up" (moved back from You,
@@ -84,8 +86,10 @@ ride; then the new-ride card rises without its own burst. As tried on the canvas
 - **Aim passed or goal reached → the goal card**: the screen dims and You's own goal card rises over a bloom of dots
   with a sheen, made smaller if it must be to fit; under it "Punch: 273 W, past your 223 W aim." and Raise my aim
   (the two next aims) or Not now. Waits for a tap.
-- **Goal number up → Summit**: Rohv's road draws up the screen to the yellow summit, the number counts up ("Up 3 W.
-  8 W to your 162 aim.") and the km/h line. Waits for a tap.
+- **Goal number up → Summit**: Rohv's own mark (`RohvMark`, 14 Dec 2026; the first, hand-drawn zigzag looked cheap
+  beside the logo) draws on graphite as the opening screen draws it, the summit lands with its ring and the chime,
+  and the number counts up under it ("Up 3 W. 8 W to your 162 aim."); the km/h line for sustained power only. Waits
+  for a tap.
 - **Badge → Bloom**: dots fill the screen, then fall and fade (2.6 s).
 - **Climb PR → Ribbon**: the card's five stripes sweep across carrying "Climb PR · name · 12 s faster" (1.9 s).
 - Jobs, the week and levels keep the burst in the new-ride card.

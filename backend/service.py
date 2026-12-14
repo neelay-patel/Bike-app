@@ -1174,6 +1174,9 @@ class Backend:
             feels = {r["ride_id"]: (r["feel"], bool(r["hurts"])) for r in self.db.execute(
                 "SELECT ride_id, feel, hurts FROM ride_feel WHERE user_id = ?", (user_id,))}
         today = c["today"]
+        # From the Sunday review on (14 Dec 2026), next week is settled too: the coach plans it then, so it's set
+        # before bed, and the 6 AM notification and the Watch get the week as it will be.
+        ahead = (today + timedelta(days=1)).isoformat() if self._sunday_evening(c) else None
         if not plan.get("grow_from"):
             # A plan from before growth by evidence (23 Nov 2026): sessions up to today were shown, and may have
             # been ridden, at their planned size; they keep it.
@@ -1204,7 +1207,7 @@ class Backend:
             # One week, the one the rider sees (9 Dec 2026): this week is saved as shown, rides count against it,
             # and only its unridden sessions take new proposals (the coach's, else the rules'). A week that's over
             # reads as it was last shown; weeks ahead are the rules' preview.
-            if ws <= today < ws + timedelta(days=7):
+            if ws <= today < ws + timedelta(days=7) or w["week_start"] == ahead:
                 w, counted = self._settle_week(user_id, c, plan, w, moved, feels, weeks)
             else:
                 if ws + timedelta(days=7) <= today:
@@ -1270,6 +1273,10 @@ class Backend:
     # --- the coach plans the week (rideengine/analysis/coachplan.py; Neelay, 7 Dec 2026) ---------------------------
     COACH_HISTORY_DAYS = 42
 
+    def _sunday_evening(self, c: dict) -> bool:
+        """Sunday from the review's time on: next week is planned and shown."""
+        return c["today"].weekday() == 6 and datetime.now(c["tz"]).hour >= self.REVIEW_AT[0]
+
     def _coach_ctx(self, user_id: int, c: dict, plan: dict, w: dict, counted: dict, feels: dict,
                    force_today: bool = False) -> dict:
         """What the referee needs (coachplan.limits and check): the rules' open sessions, the week so far, what's
@@ -1279,7 +1286,10 @@ class Backend:
         today = c["today"]
         ws = date.fromisoformat(w["week_start"])
         busy = set(counted["counted"]) | set(counted["progress"])
-        open_ = [s for s in w["sessions"] if s["id"] not in busy and not s.get("off_bike")]
+        # Only sessions after today (14 Dec 2026): today's was in the 6 AM notification and on the Watch, and the
+        # coach rewrote a Surges already ridden as 30/15s when it planned the week late, as the ride came in.
+        open_ = [s for s in w["sessions"] if s["id"] not in busy and not s.get("off_bike")
+                 and s["date"] > today.isoformat()]
         done_min = sum(round((s.get("seconds") or 0) / 60) for s in w["sessions"]
                        if s["id"] in busy and not s.get("off_bike"))
         recent = self._recent_kinds(c)
@@ -1439,7 +1449,10 @@ class Backend:
                                           for r, b in zip(rules["sessions"], base["sessions"])]}
             valid = self._coach_week(user_id, c, plan, seen, counted, feels, view_weeks)
         offer = self._apply_coach(rules, valid, stored) if valid else rules
-        week = {**rules, "sessions": [b if b["id"] in busy else o for b, o in zip(base["sessions"], offer["sessions"])]}
+        # Ridden, or on today or before: the version shown (14 Dec 2026); only the days ahead take new proposals.
+        today = c["today"].isoformat()
+        week = {**rules, "sessions": [b if b["id"] in busy or b["date"] <= today else o
+                                      for b, o in zip(base["sessions"], offer["sessions"])]}
         if coach_on and stored.get("week_note"):
             week["coach_note"] = stored["week_note"]
         now = {s["id"]: s for s in week["sessions"]}
@@ -1627,7 +1640,10 @@ class Backend:
                "proposals": proposals, "done": sum(1 for s in on_bike if s["status"] == "done"), "total": len(on_bike),
                "story": None,
                # The same gains as numbers, for the review's panel (13 Dec 2026); the app leaves out the line then.
-               "gains": self._gains(goal_row, goal_data, markers, c, end_ts, gains) if gains else None}
+               "gains": self._gains(goal_row, goal_data, markers, c, end_ts, gains) if gains else None,
+               # Next week, day by day, before it starts (14 Dec 2026): planned with the review, so it's set by bed.
+               "next_week": self._week_ahead(next_week) if next_week and next_week["week_start"] > c["today"].isoformat()
+               else None}
         if self.coach.allowed(user_id):
             facts = {"week": r["lines"], "goal": [{k: m[k] for k in ("name", "unit", "current", "then", "target")}
                                                   for m in markers],
@@ -1658,6 +1674,20 @@ class Backend:
             return None
         parts = [t for _, t in sorted(ups, reverse=True)]
         return "Since your goal began: " + ", ".join(parts) + "."
+
+    @staticmethod
+    def _week_ahead(w: dict) -> dict:
+        """A week not yet started, for the review's strip: each day's session (its title) or rest."""
+        ws = date.fromisoformat(w["week_start"])
+        on = {}
+        for x in w["sessions"]:
+            if not x.get("off_bike") and x["status"] not in ("dropped", "folded"):
+                on.setdefault(x.get("on") or x["date"], x["title"])
+        days = [{"date": (ws + timedelta(days=k)).isoformat(), "today": False, "job": None,
+                 "state": "session" if (ws + timedelta(days=k)).isoformat() in on else "rest",
+                 "title": on.get((ws + timedelta(days=k)).isoformat())} for k in range(7)]
+        return {"week_start": w["week_start"], "index": w["index"], "phase": w["phase"], "days": days,
+                "sessions": sum(1 for d in days if d["state"] == "session"), "note": w.get("coach_note")}
 
     def _gains(self, row, goal: dict, markers: list[dict], c: dict, end_ts: float, line: str) -> dict:
         """The gains ledger (13 Dec 2026): each focus number that rose since the goal began, biggest rise first,

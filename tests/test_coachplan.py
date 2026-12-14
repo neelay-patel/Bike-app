@@ -120,7 +120,7 @@ def test_the_coach_plans_the_week_and_the_plan_shows_it(env, monkeypatch):
     ride_with_note(be, uid, client)
     view = be.plan_view(uid)                                   # the coach off: the rules' week
     week = be._this_week(view, be._plan_context(uid)["today"])
-    open_ = [s for s in week["sessions"] if not s.get("off_bike") and s["status"] in ("upcoming", "today")
+    open_ = [s for s in week["sessions"] if not s.get("off_bike") and s["status"] == "upcoming"
              and s["kind"] in ("surges", "endurance", "long", "steady")]
     assert open_, "the test needs an open session this week"
     target = open_[0]
@@ -250,14 +250,62 @@ def test_open_sessions_follow_the_proposals_and_ridden_ones_never_do(env, monkey
     today = be._plan_context(uid)["today"]
     week = be._this_week(view, today)
     ws = week["week_start"]
-    open_ = [s for s in week["sessions"] if not s.get("off_bike") and s["status"] in ("upcoming", "today")]
+    open_ = [s for s in week["sessions"] if not s.get("off_bike") and s["status"] == "upcoming"]
     assert open_
     # A session nobody rode, changed in the saved week (say by a coach since turned off): it follows the rules again.
     from backend import db
     saved = be._shown_week(uid, ws)
     saved[open_[0]["id"]] = {**saved[open_[0]["id"]], "title": "Something old"}
+    # Today's session keeps the version shown, whatever the proposals say now (14 Dec 2026: it was in the morning's
+    # notification and on the Watch).
+    todays = [s for s in week["sessions"] if s["date"] == today.isoformat() and not s.get("off_bike")]
+    for t in todays:
+        saved[t["id"]] = {**saved[t["id"]], "title": "As shown this morning"}
     be.db.execute("UPDATE plan_weeks SET data = ? WHERE user_id = ? AND week_start = ?",
                   (db.pack(json.dumps(saved)), uid, ws))
-    s = next(x for x in be._this_week(be.plan_view(uid), today)["sessions"] if x["id"] == open_[0]["id"])
-    assert s["title"] == open_[0]["title"]
+    after = {x["id"]: x for x in be._this_week(be.plan_view(uid), today)["sessions"]}
+    assert after[open_[0]["id"]]["title"] == open_[0]["title"]
     assert be._shown_week(uid, ws)[open_[0]["id"]]["title"] == open_[0]["title"]
+    for t in todays:
+        assert after[t["id"]]["title"] == "As shown this morning"
+
+
+class _SundayEvening(datetime):
+    """Sunday of this week, 7 pm: the review is out, and next week is planned with it."""
+    @classmethod
+    def now(cls, tz=None):
+        real = datetime.now(tz)
+        return real.replace(hour=19, minute=0) + timedelta(days=6 - real.weekday())
+
+
+def test_next_week_is_planned_on_sunday_evening_and_the_review_shows_it(env, monkeypatch):
+    import backend.service
+    monkeypatch.setattr(backend.service, "datetime", _Monday)        # the plan starts this week
+    be, uid, client, _ = env
+    ride_with_note(be, uid, client)
+    be.plan_view(uid)
+    monkeypatch.setattr(backend.service, "datetime", _SundayEvening)
+    today = be._plan_context(uid)["today"]
+    nxt = (today + timedelta(days=1)).isoformat()
+    view = be.plan_view(uid)
+    week = next(w for w in view["weeks"] if w["week_start"] == nxt)
+    assert be._shown_week(uid, nxt), "next week is saved as shown on Sunday evening"
+    target = next(s for s in week["sessions"] if not s.get("off_bike") and s["kind"] in ("surges", "steady", "endurance"))
+    kind = "thirty_fifteens" if target["kind"] == "surges" else target["kind"]
+    reply = {"sessions": [{"id": target["id"], "kind": kind, "level": 0.0,
+                           "minutes": max(30, round(target["seconds"] / 60)), "why": "Fresh legs for a new week."}],
+             "aim_watts": 0, "week_note": "A new week."}
+    be.coach._client = FakePlanner([reply])
+    be.coach.set_allowed(uid, True)
+    be.plan_view(uid)
+    out = _wait_for(be, uid, f"plan:{nxt}")
+    assert out and out["ok"], out
+    time.sleep(0.2)
+    s = next(x for x in next(w for w in be.plan_view(uid)["weeks"] if w["week_start"] == nxt)["sessions"]
+             if x["id"] == target["id"])
+    assert s["by"] == "coach"
+    assert be._shown_week(uid, nxt)[target["id"]].get("by") == "coach"   # what Monday will keep
+    r = be.train_review(uid)
+    assert r["next_week"], (r["week_start"], nxt, [w["week_start"] for w in be.plan_view(uid)["weeks"]][:4])
+    assert r["next_week"]["week_start"] == nxt and len(r["next_week"]["days"]) == 7
+    assert any(d["title"] == s["title"] for d in r["next_week"]["days"])

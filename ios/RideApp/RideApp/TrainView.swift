@@ -697,6 +697,9 @@ struct WeekStrip: View {
     let phase: String?
     /// Every riding job of the week done (4 Dec 2026): the week lights up, with a burst the first time you see it.
     var weekDone = false
+    /// "Next week" in the Sunday review (14 Dec 2026), with how many rides it has in place of done-of-total.
+    var title = "This week"
+    var note: String? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown = false
     @State private var bursting = false
@@ -713,7 +716,7 @@ struct WeekStrip: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
-                MonoLabel("This week" + (phase.map { " · \(PlanText.phase($0))" } ?? ""))
+                MonoLabel(title + (phase.map { " · \(PlanText.phase($0))" } ?? ""))
                 Spacer()
                 if weekDone {
                     Label("All riding done", systemImage: "checkmark.circle.fill")
@@ -722,6 +725,8 @@ struct WeekStrip: View {
                         .overlay { if bursting { DotBurst(.week, seed: 11) } }
                 } else if let done, let total {
                     Text("\(done) of \(total) done").font(Theme.text(14, .semibold)).foregroundStyle(Theme.ink)
+                } else if let note {
+                    Text(note).font(Theme.text(14, .semibold)).foregroundStyle(Theme.ink)
                 }
                 Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.label)
             }
@@ -1484,10 +1489,22 @@ struct ReviewView: View {
                         }
                     }
                     .padding(16).frame(maxWidth: .infinity, alignment: .leading).surfaceCard(radius: 22)
+                    // Next week, laid out (14 Dec 2026): the coach plans it with the review, so it's set by bed.
+                    if let n = r.nextWeek {
+                        NavigationLink { PlanView(embedded: true) } label: {
+                            WeekStrip(days: n.days, done: nil, total: nil, phase: n.phase, title: "Next week",
+                                      note: "\(n.sessions) ride\(n.sessions == 1 ? "" : "s")")
+                        }
+                        .buttonStyle(CardPress())
+                        if let note = n.note {
+                            Text(note).font(Theme.text(15)).foregroundStyle(Theme.inkSoft).padding(.horizontal, 4)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                     if !r.proposals.isEmpty {
-                        MonoLabel("Next week").padding(.horizontal, 4).padding(.top, 4)
+                        MonoLabel(r.nextWeek == nil ? "Next week" : "What changes").padding(.horizontal, 4).padding(.top, 4)
                         ForEach(r.proposals) { p in proposal(p, why: r.story?.proposals[p.id]) }
-                    } else {
+                    } else if r.nextWeek == nil {
                         Text("Next week stays as planned.").font(Theme.text(15)).foregroundStyle(Theme.inkSoft).padding(.horizontal, 4)
                     }
                     if let error { Text(error).font(Theme.text(13)).foregroundStyle(Theme.heart).padding(.horizontal, 4) }
@@ -1593,8 +1610,13 @@ struct TrainWeekView: View {
                     if let z = w.zone2 {
                         NavigationLink { Zone2View() } label: {
                             VStack(alignment: .leading, spacing: 10) {
-                                MonoLabel("Zone 2")
-                                Zone2Numbers(split: z, big: 28)
+                                HStack {
+                                    MonoLabel("Zone 2")
+                                    Spacer()
+                                    Text("\(z.bpm.first ?? 0)–\(z.bpm.last ?? 0) bpm").font(Theme.mono(11)).foregroundStyle(Theme.label)
+                                    Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.label)
+                                }
+                                Zone2Numbers(split: z, big: 28, showRange: false)
                                 if let l = z.line {
                                     Text(l).font(Theme.text(14)).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
                                 }

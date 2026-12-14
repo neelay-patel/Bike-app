@@ -170,10 +170,16 @@ Neelay's call: use the term **zone 2**, the one zone name every rider knows; pla
   to back, a long ride at most 30 min past the longest of the last 8 weeks, an easier week no harder than the rules',
   and no step up when recovery is strained or the last ride was wrecked or hurt. A plan that breaks one goes back
   once with what it broke; then the rules stand. Planned again only when the facts change (a ride, a tap, recovery's
-  word, a new week), in the background, and warmed hourly so Monday's week is ready.
+  word, a new week), in the background, and warmed hourly. **Next week is planned with the Sunday review** (14 Dec
+  2026): from 18:00 on Sunday next week is settled and saved as shown too, so it's set before bed and the 6 AM
+  notification and the Watch get the week as it will be; the review shows it as a "Next week" strip. **The coach
+  only reshapes days after today**: today's session was in the morning's notification and on the Watch. (On 14 Dec
+  the week was first planned at midnight, then re-planned as the ride came in at 11:44, before it was counted, and
+  the Surges just ridden became 30/15s.)
 - **One week, the one you see** (9 Dec 2026, `service._settle_week`, table `plan_weeks`): this week is saved as it
   was shown, and rides count against that saved week (what the app and the Watch had). A session a ride counts for,
-  in full or in part, keeps that version for good. Only unridden sessions take new proposals: the coach's when it's
+  in full or in part, keeps that version for good, and so does every session on today or before. Only unridden
+  sessions after today take new proposals: the coach's when it's
   on and its plan passes the referee, else the rules'. A week that's over reads as it was last shown; weeks ahead are
   the rules' preview. (Before, the coach's sessions were laid over the rules' week each time, a ride was counted
   against the rules' version, and on 9 Dec a threshold 3 × 9 ridden from the Watch looked unridden and was

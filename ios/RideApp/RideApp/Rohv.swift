@@ -50,6 +50,9 @@ struct RohvMark: View {
     var drawn: [CGFloat] = [1, 1, 1, 1]
     var dot: CGFloat = 1
     var ring = false
+    /// The ring's spread, 0 to 1, for a scene driven by its own clock (the Summit moment, 14 Dec 2026); `ring`
+    /// otherwise.
+    var ringT: CGFloat? = nil
 
     var body: some View {
         let s = size / RohvRoad.frame.width
@@ -66,8 +69,8 @@ struct RohvMark: View {
             Circle()
                 .stroke(summit, lineWidth: 3)
                 .frame(width: 2 * r, height: 2 * r)
-                .scaleEffect(ring ? 3.2 : 0.6)
-                .opacity(ring ? 0 : (dot > 0 ? 0.7 : 0))
+                .scaleEffect(ringT.map { 0.6 + 2.6 * $0 } ?? (ring ? 3.2 : 0.6))
+                .opacity(ringT.map { $0 > 0 ? 0.7 * (1 - $0) : 0 } ?? (ring ? 0 : (dot > 0 ? 0.7 : 0)))
                 .offset(x: c.x - r, y: c.y - r)
             Circle()
                 .fill(summit)

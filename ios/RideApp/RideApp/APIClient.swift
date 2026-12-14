@@ -388,6 +388,17 @@ struct TrainReview: Decodable {
     let story: Story?
     /// The gains ledger (13 Dec 2026): what rose since the goal began, as numbers. Its line is then left out.
     let gains: Gains?
+    /// Next week, day by day, before it starts (14 Dec 2026): planned with the review, so it's set by bed.
+    let nextWeek: NextWeek?
+
+    struct NextWeek: Decodable {
+        let weekStart: String
+        let index: Int
+        let phase: String?
+        let days: [TrainToday.Day]
+        let sessions: Int
+        let note: String?
+    }
 
     struct Gains: Decodable {
         let line: String
