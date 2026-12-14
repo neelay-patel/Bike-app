@@ -70,7 +70,11 @@ The goal's numbers moving is the biggest news a ride can carry, so it gets the e
   pick: 285 W (a steady step), 305 W (a big step), or keep 223 (`targets[m].kept`, stops asking until the aim
   changes; `POST /v1/goals/current/aims/{marker}/keep`). Also in You's ⋯ menu and on the aim-passed moment. The aim
   it passed stays in the ride's story (`targets[m].met`). `PUT /v1/goals/current/aims/{marker}`.
-- **The Sunday review** says "Since your goal began: punch up 70 W, sustained power up 7 W."
+- **The Sunday review** opens with the gains ledger (13 Dec 2026, `GainsPanel`, the panel of "Every ride adds up"):
+  "Since you set your goal", each focus number that rose, biggest first, counting up ("+70 W · Aim passed.",
+  "+7 W · 8 W to 162."), sustained power in km/h on your own, and the km and rides since (indoor counted).
+  Body numbers stay out of it (recovery is in Coach). Older builds still get the line "Since your goal began:
+  punch up 70 W, sustained power up 7 W." (`gains.line`, which the panel leaves out of the lines).
 - The goal and fitness stay in You; Efforts has the collection and "Every ride adds up" (moved back from You,
   12 Dec 2026).
 

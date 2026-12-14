@@ -1405,6 +1405,57 @@ struct ReviewCardView: View {
     }
 }
 
+/// The gains ledger at the top of the Sunday review (13 Dec 2026): each goal number that rose since the goal began,
+/// biggest first, with how far it is from its aim; that power in km/h on your own; and the riding since. The panel
+/// of "Every ride adds up" (TotalsPanel), counting up the first time it's seen.
+struct GainsPanel: View {
+    let gains: TrainReview.Gains
+    @State private var shown = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            MonoLabel("Since you set your goal", color: Theme.panelLabel)
+            LazyVGrid(columns: [GridItem(.flexible(), alignment: .topLeading), GridItem(.flexible(), alignment: .topLeading)],
+                      alignment: .leading, spacing: 14) {
+                ForEach(gains.items) { i in
+                    stat(i.name, i.gain, i.unit, decimals: i.unit == "W" || i.gain >= 10 ? 0 : 2, plus: true, note: i.note)
+                }
+                if let k = gains.kmh {
+                    stat("On your own", k.gainKmh, "km/h", decimals: 1, plus: true,
+                         note: "\(Format.number(k.fromKmh, decimals: 1)) → \(Format.number(k.nowKmh, decimals: 1)), from that power.")
+                }
+                stat("Ridden", gains.km, "km", decimals: 0, plus: false,
+                     note: "\(gains.rides) ride\(gains.rides == 1 ? "" : "s") since \(since).")
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 18).padding(.vertical, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .onFirstSeen { withAnimation(.easeOut(duration: 1.4)) { shown = true } }
+    }
+
+    private var since: String {
+        GoalText.date(gains.since)?.formatted(.dateTime.day().month(.abbreviated)) ?? gains.since
+    }
+
+    private func stat(_ label: String, _ value: Double, _ unit: String, decimals: Int, plus: Bool, note: String?) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            MonoLabel(label, color: Theme.panelLabel)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                CountingText(value: shown ? value : 0, decimals: decimals,
+                             format: plus ? { "+" + Format.hero($0, decimals: decimals) } : nil)
+                    .font(Theme.hero(34))
+                Text(unit).font(Theme.text(14, .medium))
+            }
+            if let note {
+                Text(note).font(Theme.text(13)).foregroundStyle(Theme.panelLabel).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// The Sunday review (docs/train-method.md "Week to week"): how the week went, and what next week changes. Small
 /// changes are already made and said; bigger ones (the week's hours, the mix of jobs, an easier week) wait here for
 /// a yes or a not now. Every change says why, and the rule it keeps to.
@@ -1422,11 +1473,12 @@ struct ReviewView: View {
                     MonoLabel("Week \(r.index) in review").padding(.horizontal, 4)
                     Text(r.done >= r.total ? "All done" : "\(r.done) of \(r.total) done")
                         .font(Theme.heading(42)).foregroundStyle(Theme.ink).padding(.horizontal, 4)
+                    if let g = r.gains { GainsPanel(gains: g) }
                     VStack(alignment: .leading, spacing: 8) {
                         if let s = r.story {
                             Text(s.summary).font(Theme.text(16)).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
                         }
-                        ForEach(r.lines, id: \.self) { l in
+                        ForEach(r.lines.filter { $0 != r.gains?.line }, id: \.self) { l in
                             Text(l).font(Theme.text(r.story == nil ? 16 : 14)).foregroundStyle(r.story == nil ? Theme.ink : Theme.inkSoft)
                                 .fixedSize(horizontal: false, vertical: true)
                         }

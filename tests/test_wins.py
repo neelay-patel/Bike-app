@@ -158,3 +158,23 @@ def test_the_review_says_what_you_gained_since_the_goal_began():
                {"id": "efficiency", "name": "Efficiency", "unit": "W/beat", "current": 1.03}]
     assert Backend._gains_line(goal, markers) == "Since your goal began: punch up 70 W, sustained power up 7 W."
     assert Backend._gains_line(goal, markers[2:]) is None and Backend._gains_line(None, markers) is None
+
+
+def test_the_review_ledger_lists_each_gain_with_its_aim_and_the_riding_since():
+    from datetime import datetime
+    from backend.service import Backend
+    be = object.__new__(Backend)
+    tz = timezone.utc
+    began = datetime(2026, 11, 15, tzinfo=tz).timestamp()
+    flat = [{"start": began - d * 86400, "km": 40, "moving_s": 5400, "ascent_m": 100} for d in (3, 5, 7)]
+    after = [{"start": began + d * 86400, "km": 30, "moving_s": 3600, "ascent_m": 50, "indoor": d == 4}
+             for d in (2, 4, 30)]
+    c = {"tz": tz, "feats": flat + after}
+    goal = {"targets": {"sustained": {"baseline": 147}, "punch": {"baseline": 203}}}
+    markers = [{"id": "sustained", "name": "Sustained power", "unit": "W", "current": 154, "target": 162},
+               {"id": "punch", "name": "Punch", "unit": "W", "current": 273, "target": 223}]
+    g = be._gains({"created_at": began}, goal, markers, c, began + 10 * 86400, "line")
+    assert [(i["id"], i["gain"], i["note"]) for i in g["items"]] == [
+        ("punch", 70, "Aim passed."), ("sustained", 7, "8 W to 162.")]
+    assert g["since"] == "2026-11-15" and g["rides"] == 2 and g["km"] == 60   # indoor counts; day 30 is after
+    assert g["kmh"]["from_kmh"] == 26.7 and g["kmh"]["gain_kmh"] > 0

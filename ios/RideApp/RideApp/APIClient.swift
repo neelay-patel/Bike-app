@@ -386,6 +386,18 @@ struct TrainReview: Decodable {
     let done: Int
     let total: Int
     let story: Story?
+    /// The gains ledger (13 Dec 2026): what rose since the goal began, as numbers. Its line is then left out.
+    let gains: Gains?
+
+    struct Gains: Decodable {
+        let line: String
+        let since: String
+        let items: [Item]
+        let kmh: TrainGoal.Kmh?
+        let rides: Int
+        let km: Double
+        struct Item: Decodable, Identifiable { let id: String; let name: String; let unit: String; let gain: Double; let note: String? }
+    }
 
     struct Proposal: Decodable, Identifiable {
         let id: String

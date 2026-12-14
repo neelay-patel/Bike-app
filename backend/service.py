@@ -1595,6 +1595,7 @@ class Backend:
             markers = [{"id": m["id"], "name": m["label"], "unit": m["unit"], "current": m["current"],
                         "then": before.get(m["id"]), "target": m.get("target")}
                        for m in now_m["metrics"] if m.get("focus")]
+        goal_row = row
         goal_data = json.loads(row["data"]) if row is not None else None
         feels = [f for f in (self.ride_feel(user_id, r["ride_id"]) for r in week.get("rides", [])) if f]
         r = rv.review(week, history, markers, feels, next_week, view["weekly_hours"])
@@ -1624,7 +1625,9 @@ class Backend:
             r["lines"] = r["lines"][:1] + [gains] + r["lines"][1:]
         out = {"week_start": week["week_start"], "index": week["index"], "lines": r["lines"],
                "proposals": proposals, "done": sum(1 for s in on_bike if s["status"] == "done"), "total": len(on_bike),
-               "story": None}
+               "story": None,
+               # The same gains as numbers, for the review's panel (13 Dec 2026); the app leaves out the line then.
+               "gains": self._gains(goal_row, goal_data, markers, c, end_ts, gains) if gains else None}
         if self.coach.allowed(user_id):
             facts = {"week": r["lines"], "goal": [{k: m[k] for k in ("name", "unit", "current", "then", "target")}
                                                   for m in markers],
@@ -1655,6 +1658,36 @@ class Backend:
             return None
         parts = [t for _, t in sorted(ups, reverse=True)]
         return "Since your goal began: " + ", ".join(parts) + "."
+
+    def _gains(self, row, goal: dict, markers: list[dict], c: dict, end_ts: float, line: str) -> dict:
+        """The gains ledger (13 Dec 2026): each focus number that rose since the goal began, biggest rise first,
+        with how far it is from its aim; sustained power's rise in km/h on your own; and the rides and km since
+        the goal began, indoor counted, to the end of the week reviewed."""
+        base = {k: (v or {}).get("baseline") for k, v in (goal.get("targets") or {}).items()}
+        items = []
+        for m in markers:
+            b, cur, t = base.get(m["id"]), m.get("current"), m.get("target")
+            if not (b and cur and cur > b):
+                continue
+            if t and cur >= t:
+                note = "Aim passed."
+            elif t:
+                note = f"{self._num(t - cur, m['unit'])} {m['unit']} to {self._num(t, m['unit'])}."
+            else:
+                note = None
+            items.append({"id": m["id"], "name": m["name"], "unit": m["unit"], "gain": cur - b, "note": note,
+                          "rise": (cur - b) / b})
+        items.sort(key=lambda i: -i["rise"])
+        kmh = self._goal_kmh(row, c, [{**m, "baseline": base.get(m["id"])} for m in markers])
+        began = row["created_at"]
+        since = [f for f in c["feats"] if began <= f["start"] < end_ts]
+        return {"line": line, "since": datetime.fromtimestamp(began, c["tz"]).date().isoformat(),
+                "items": [{k: v for k, v in i.items() if k != "rise"} for i in items], "kmh": kmh,
+                "rides": len(since), "km": round(sum(f.get("km") or 0 for f in since), 1)}
+
+    @staticmethod
+    def _num(x: float, unit: str) -> str:
+        return f"{x:.0f}" if unit == "W" or abs(x) >= 10 else f"{x:.2f}"
 
     def _review_card(self, user_id: int, c: dict) -> Optional[dict]:
         """On Today from Sunday evening to Tuesday (or while a change waits for the rider): the week in review."""
