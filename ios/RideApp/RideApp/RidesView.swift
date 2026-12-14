@@ -395,7 +395,8 @@ struct RideDetailView: View {
                     Group {
                         if !p.moments.isEmpty { MomentsRow(profile: p, scrub: $scrub) }
                         ProfilesPanel(profile: p, scrub: $scrub)
-                        if let z = p.zone2 { Zone2RidePanel(zone: z) }
+                        // The zone 2 card Coach shows (14 Dec 2026), not a look of its own: plainly zone 2, and it opens the page.
+                        if let z = p.zone2 { Zone2RideCard(split: z) }
                         if !p.reps.isEmpty { RepsPanel(profile: p, scrub: $scrub) }
                         if let prs = p.prs, !prs.isEmpty { PRPanel(rideId: ride.rideId, prs: prs, scrub: $scrub) }
                         if !p.climbs.isEmpty { ClimbsPanel(profile: p, scrub: $scrub) }

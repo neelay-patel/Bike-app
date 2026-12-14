@@ -511,53 +511,6 @@ private struct Spark: View {
 
 // MARK: - Zone 2, climbs, reps
 
-/// Where the heart was against zone 2: a hundred dots, below, in and above.
-struct Zone2RidePanel: View {
-    let zone: Zone2Split
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                MonoLabel("Where your heart was")
-                Spacer()
-                if zone.bpm.count == 2 { MonoLabel("zone 2 · \(zone.bpm[0])–\(zone.bpm[1])", color: Theme.label.opacity(0.75)) }
-            }
-            Canvas { ctx, size in
-                let pitch = size.width / 50
-                for i in 0..<100 {
-                    let col = i % 50, row = i / 50
-                    let color = i < zone.below ? Theme.cobaltSoft : i < zone.below + zone.in ? Color(hex: 0x3E9B4F) : Theme.heart
-                    let c = CGPoint(x: pitch * (CGFloat(col) + 0.5), y: 6 + CGFloat(row) * 13)
-                    ctx.fill(Path(ellipseIn: CGRect(x: c.x - 2.5, y: c.y - 2.5, width: 5, height: 5)), with: .color(color))
-                }
-            }
-            .frame(height: 26)
-            .accessibilityLabel("\(zone.below)% below zone 2, \(zone.in)% in it, \(zone.above)% above")
-            HStack(alignment: .top) {
-                figure("\(zone.below)", "below", Color(hex: 0x3352A6))
-                figure("\(zone.in)", "in · \(Int((Double(zone.minutes * zone.in) / 100).rounded())) min", Color(hex: 0x2F7A3E))
-                figure("\(zone.above)", "above", Theme.heart)
-            }
-            if let line = zone.line {
-                Text(line).font(Theme.text(14)).foregroundStyle(Theme.inkSoft).fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(16).frame(maxWidth: .infinity, alignment: .leading).surfaceCard()
-    }
-
-    private func figure(_ v: String, _ label: String, _ color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(v).font(Theme.hero(26))
-                Text("%").font(Theme.mono(13))
-            }
-            .foregroundStyle(color)
-            Text(label.uppercased()).font(Theme.mono(10)).tracking(1).foregroundStyle(Theme.label)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
 /// The ride's climbs: tap one and it lights up on the chart and on the card's map.
 struct ClimbsPanel: View {
     let profile: RideProfile
