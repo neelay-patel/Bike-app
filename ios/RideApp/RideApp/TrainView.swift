@@ -1423,7 +1423,7 @@ struct GainsPanel: View {
             LazyVGrid(columns: [GridItem(.flexible(), alignment: .topLeading), GridItem(.flexible(), alignment: .topLeading)],
                       alignment: .leading, spacing: 14) {
                 ForEach(gains.items) { i in
-                    stat(i.name, i.gain, i.unit, decimals: i.unit == "W" || i.gain >= 10 ? 0 : 2, plus: true, note: i.note)
+                    stat(i.name, i.gain, i.unit, decimals: i.unit == "W" || i.gain >= 10 ? 0 : i.unit == "km/h" ? 1 : 2, plus: true, note: i.note)
                 }
                 if let k = gains.kmh {
                     stat("On your own", k.gainKmh, "km/h", decimals: 1, plus: true,

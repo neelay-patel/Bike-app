@@ -1,10 +1,12 @@
 """Goals engine (rideengine/analysis/goals.py) and the goals API. Synthetic data only."""
+import json
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
 from rideengine.analysis import goals, headline, records
 from rideengine.model import Sample
+from test_backend import env  # noqa: F401  (pytest fixture)
 
 UTC = timezone.utc
 TODAY = date(2026, 11, 15)
@@ -81,7 +83,7 @@ def test_reveal_and_markers_for_keeping_up():
     # The markers are the four headline numbers with the goal's targets (no route-specific ones).
     four = headline.four(fs, TODAY, g)
     ms = {m["id"]: m for m in goals.markers(g, es, TODAY, four["metrics"])}
-    assert list(ms) == ["sustained", "punch", "efficiency", "durability"]
+    assert list(ms) == ["sustained", "punch", "base", "durability"]
     assert ms["punch"]["pending"] and ms["sustained"]["current"] is None and ms["punch"]["focus"]
     fs[-1]["power_curve"] = {"60": 410, "1200": 230}
     four = headline.four(fs, TODAY, g)
@@ -92,37 +94,61 @@ def test_reveal_and_markers_for_keeping_up():
 
 def test_headline_targets_stay_put_as_the_rider_improves():
     fs = [feat(TODAY - timedelta(days=30 - i), 40) for i in range(10)]
-    for i, f in enumerate(fs):
-        f["m_per_beat"] = 3.0 + i * 0.01
+    for f in fs:
+        f["z2_flat"] = flat(26.0)
     fs[0]["power_curve"] = {"60": 300, "1200": 200}
     g = {"aspiration": "first_distance"}
-    first = headline.four(fs, TODAY, g)
+    first = headline.four(fs, TODAY, g, zone2=Z2)
     m = {x["id"]: x for x in first["metrics"]}
     assert m["sustained"]["current"] == 190 and m["sustained"]["target"] == 200    # not a focus: +5%
-    assert m["efficiency"]["unit"] == "m/beat" and m["efficiency"]["target"] == round(m["efficiency"]["current"] * 1.06, 2)
+    assert m["base"]["unit"] == "km/h" and m["base"]["current"] == 26.0 and m["base"]["target"] == 27.6  # focus: +6%
     assert m["durability"]["pending"] and m["durability"]["target"] is None
     # Later, with the targets kept: a better 20 minutes moves progress, not the target.
     fs[-1]["power_curve"] = {"60": 310, "1200": 205}
-    later = headline.four(fs, TODAY, {**g, "targets": first["targets"]})
+    later = headline.four(fs, TODAY, {**g, "targets": first["targets"]}, zone2=Z2)
     s = {x["id"]: x for x in later["metrics"]}["sustained"]
     assert s["current"] == 195 and s["target"] == 200 and s["progress"] == 0.5 and not later["targets_changed"]
     # A long ride gives durability its target then.
     fs[-1]["hold"] = 96.0
-    third = headline.four(fs, TODAY, {**g, "targets": first["targets"]})
+    third = headline.four(fs, TODAY, {**g, "targets": first["targets"]}, zone2=Z2)
     d = {x["id"]: x for x in third["metrics"]}["durability"]
     assert d["current"] == 96 and d["target"] == 100 and third["targets_changed"]
-    assert third["next"]["id"] in ("durability", "efficiency")    # a focus metric comes first
+    assert third["next"]["id"] in ("durability", "base")    # a focus metric comes first
 
 
-def test_efficiency_from_power_when_the_rider_has_it_lately():
-    fs = [feat(TODAY - timedelta(days=100 - i), 40) for i in range(5)]
-    for f in fs:
-        f["m_per_beat"] = 3.1
-    assert {x["id"]: x for x in headline.current(fs, TODAY)}["efficiency"]["unit"] == "m/beat"
+Z2 = [125, 136]
+
+
+def flat(kmh: float, minutes: int = 12, bpm: int = 130) -> dict:
+    """An outdoor ride's flat, steady minutes, all at one heart rate (zone2.flat_hist's shape)."""
+    return {"lo": bpm, "s": [minutes * 60], "m": [round(minutes * 60 * kmh / 3.6)]}
+
+
+def steady(watts: float, minutes: int = 25, bpm: int = 130) -> dict:
+    """A trainer ride's minutes at one heart rate with power (zone2.hist's shape)."""
+    return {"lo": bpm, "s": [minutes * 60], "ps": [minutes * 60], "w": [minutes * 60 * watts]}
+
+
+def test_base_is_watts_at_zone_2_on_the_trainer_else_kmh_on_the_flat_outside():
+    out = [feat(TODAY - timedelta(days=20 - i), 40) for i in range(5)]
+    for f in out:
+        f["z2_flat"] = flat(26.4)
+    b = {x["id"]: x for x in headline.current(out, TODAY, zone2=Z2)}["base"]
+    assert b["unit"] == "km/h" and b["current"] == 26.4 and b["decimals"] == 1 and "on the flat" in b["how"]
+    # A steady trainer ride lately: watts at zone 2 wins.
     trainer = feat(TODAY - timedelta(days=2), 0, indoor=True)
-    trainer["w_per_beat"] = 1.05
-    eff = {x["id"]: x for x in headline.current(fs + [trainer], TODAY)}["efficiency"]
-    assert eff["unit"] == "W/beat" and eff["current"] == 1.05
+    trainer["hr_hist"] = steady(140)
+    b = {x["id"]: x for x in headline.current(out + [trainer], TODAY, zone2=Z2)}["base"]
+    assert b["unit"] == "W" and b["current"] == 140 and "125–136 bpm" in b["how"]
+    # Too short in zone 2 (an interval session's recoveries): doesn't count.
+    trainer["hr_hist"] = steady(140, minutes=12)
+    assert {x["id"]: x for x in headline.current(out + [trainer], TODAY, zone2=Z2)}["base"]["unit"] == "km/h"
+    # No trainer for about 8 weeks (spring outside): km/h again. No zone 2 range: waiting for one.
+    trainer["hr_hist"] = steady(140)
+    trainer["start"] -= 80 * 86400
+    assert {x["id"]: x for x in headline.current(out + [trainer], TODAY, zone2=Z2)}["base"]["unit"] == "km/h"
+    b = {x["id"]: x for x in headline.current(out, TODAY)}["base"]
+    assert b["current"] is None and "zone 2" in b["pending"]
 
 
 def test_watts_per_beat_and_durability_from_samples():
@@ -192,3 +218,28 @@ def test_goals_api(tmp_path, monkeypatch):
         assert client.put("/v1/goals/current", json=bad).status_code == 400
     assert client.delete("/v1/goals/current").json() == {"ended": True}
     assert client.get("/v1/goals/current").status_code == 404
+
+
+def test_a_number_new_to_a_running_goal_starts_where_it_stood_when_the_goal_began(env, monkeypatch):
+    """14 Dec 2026: Base joined a goal set on 15 Nov. Its start is its first value after a ride since then, so the
+    5 W gained already count, not today's number."""
+    be, uid, client, _ = env
+    began = datetime(2026, 11, 15, tzinfo=UTC).timestamp()
+    rides = []
+    for i, w in enumerate([124, 126, 128, 130]):
+        f = feat(date(2026, 11, 21) + timedelta(days=7 * i), 0, indoor=True)
+        f["hr_hist"] = steady(w)
+        rides.append(f)
+    monkeypatch.setattr(be, "_goal_context", lambda u: {"feats": rides, "today": date(2026, 12, 14), "es": [],
+                                                        "found": {}, "rest": None, "power": {}})
+    monkeypatch.setattr(be, "_hl_kw", lambda u, feats: {"zone2": Z2, "tz": UTC})
+    goal = {"objective": "faster", "aspiration": "keep_up_group", "targets": {}}
+    with be.lock:
+        be.db.execute("UPDATE goals SET active = 0 WHERE user_id = ?", (uid,))
+        be.db.execute("INSERT INTO goals (user_id, data, created_at, active) VALUES (?, ?, ?, 1)",
+                      (uid, json.dumps(goal), began))
+    b = {m["id"]: m for m in be.headline(uid)["metrics"]}["base"]
+    assert b["baseline"] == 124 and b["current"] == 128 and b["target"] == round(124 * 1.06)   # a focus: +6%
+    with be.lock:
+        kept = json.loads(be.db.execute("SELECT data FROM goals WHERE user_id = ? AND active = 1", (uid,)).fetchone()[0])
+    assert kept["targets"]["base"]["baseline"] == 124

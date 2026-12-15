@@ -940,14 +940,38 @@ class Backend:
         c = self._goal_context(user_id)
         row = self._active_goal_row(user_id)
         goal = json.loads(row["data"]) if row else None
-        four = hl.four(c["feats"], c["today"], goal, self.me(user_id).get("ftp"))
+        kw = self._hl_kw(user_id, c["feats"])
+        four = hl.four(c["feats"], c["today"], goal, self.me(user_id).get("ftp"), **kw)
         if row and four["targets_changed"]:
+            # A number new to a running goal (Base, 14 Dec 2026) starts where it stood when the goal began: its first
+            # value after a ride since then, so the gains made already count.
+            for mid in set(four["targets"]) - set(goal.get("targets") or {}):
+                t = four["targets"][mid]
+                for f in sorted((f for f in c["feats"] if f["start"] >= row["created_at"]), key=lambda f: f["start"]):
+                    upto = [x for x in c["feats"] if x["start"] <= f["start"]]
+                    day = datetime.fromtimestamp(f["start"], kw["tz"]).date()
+                    m = next(x for x in hl.current(upto, day, self.me(user_id).get("ftp"), **kw) if x["id"] == mid)
+                    if m["current"] is not None and m["unit"] == t["unit"]:
+                        four["targets"][mid] = hl.targets([m], goal.get("aspiration"))[mid]
+                        break
+            four = hl.four(c["feats"], c["today"], {**goal, "targets": four["targets"]}, self.me(user_id).get("ftp"),
+                           **kw) | {"targets": four["targets"], "targets_changed": True}
             with self.lock:
                 self.db.execute("UPDATE goals SET data = ? WHERE goal_id = ?",
                                 (json.dumps({**goal, "targets": four["targets"]}), row["goal_id"]))
         return {"metrics": four["metrics"], "next": four["next"],
                 "goal": ({"id": row["goal_id"], "title": goal.get("title"), "aspiration": goal.get("aspiration"),
                           "words": goal.get("words"), "ready_by": goal.get("ready_by")} if row else None)}
+
+    def _hl_kw(self, user_id: int, feats: list[dict]) -> dict:
+        """What the four numbers need beyond the rides: the rider's zone 2 (for Base) and time zone."""
+        from rideengine.analysis import plan as p
+        from rideengine.analysis import zone2
+        cut = (datetime.now() - timedelta(days=365)).timestamp()
+        max_hr = p.max_hr_estimate([f.get("max_hr") for f in feats if f["start"] >= cut])
+        rest = self.recovery(user_id)["resting_hr"].get("usual")
+        z = zone2.zone2_range(max_hr, rest, zone2.parse_own(self.me(user_id).get("zone2")))
+        return {"zone2": z["bpm"] if z else None, "tz": self.insights.tz(user_id)}
 
     def _active_goal_row(self, user_id: int):
         with self.lock:
@@ -1602,9 +1626,11 @@ class Backend:
         if row is not None:
             goal = json.loads(row["data"])
             own = self.me(user_id).get("ftp")
-            now_m = hl.four([f for f in c["feats"] if f["start"] < end_ts], ws + timedelta(days=6), goal, own)
-            then_m = hl.four([f for f in c["feats"] if f["start"] < then_ts], ws - timedelta(days=22), goal, own)
-            before = {m["id"]: m["current"] for m in then_m["metrics"]}
+            kw = self._hl_kw(user_id, c["feats"])
+            now_m = hl.four([f for f in c["feats"] if f["start"] < end_ts], ws + timedelta(days=6), goal, own, **kw)
+            then_m = hl.four([f for f in c["feats"] if f["start"] < then_ts], ws - timedelta(days=22), goal, own, **kw)
+            unit_now = {m["id"]: m["unit"] for m in now_m["metrics"]}
+            before = {m["id"]: m["current"] for m in then_m["metrics"] if m["unit"] == unit_now.get(m["id"])}
             markers = [{"id": m["id"], "name": m["label"], "unit": m["unit"], "current": m["current"],
                         "then": before.get(m["id"]), "target": m.get("target")}
                        for m in now_m["metrics"] if m.get("focus")]
@@ -1668,8 +1694,7 @@ class Backend:
             if b and cur and cur > b:
                 d = cur - b
                 ups.append(((cur - b) / b, f"{m['name'][0].lower()}{m['name'][1:]} up "
-                                           f"{d:.0f} {m['unit']}" if d >= 10 or m["unit"] == "W" else
-                                           f"{m['name'][0].lower()}{m['name'][1:]} up {d:.2f} {m['unit']}"))
+                                           f"{Backend._num(d, m['unit'])} {m['unit']}"))
         if not ups:
             return None
         parts = [t for _, t in sorted(ups, reverse=True)]
@@ -1717,6 +1742,8 @@ class Backend:
 
     @staticmethod
     def _num(x: float, unit: str) -> str:
+        if unit == "km/h":      # Base outdoors (14 Dec 2026)
+            return f"{x:.1f}"
         return f"{x:.0f}" if unit == "W" or abs(x) >= 10 else f"{x:.2f}"
 
     def _review_card(self, user_id: int, c: dict) -> Optional[dict]:
@@ -1963,7 +1990,7 @@ class Backend:
         if row is None:
             return None
         goal = json.loads(row["data"])
-        four = hl.four(c["feats"], c["today"], goal, self.me(user_id).get("ftp"))
+        four = hl.four(c["feats"], c["today"], goal, self.me(user_id).get("ftp"), **self._hl_kw(user_id, c["feats"]))
         markers = [{"id": m["id"], "name": m["label"], "meaning": m["plain"], "unit": m["unit"],
                     "current": m["current"], "target": m.get("target"),
                     "baseline": (goal.get("targets", {}).get(m["id"]) or {}).get("baseline"),
@@ -1986,7 +2013,7 @@ class Backend:
             return []
         if m["unit"] == "W":
             return [float(5 * math.ceil(cur * f / 5)) for f in (1.04, 1.10)]
-        return [round(cur * f, 2) for f in (1.03, 1.06)]
+        return [round(cur * f, 1 if m["unit"] == "km/h" else 2) for f in (1.03, 1.06)]
 
     def raise_aim(self, user_id: int, marker: str, target: float) -> dict:
         """A new aim for one of the goal's numbers, above where it stands now (the baseline stays where the goal
@@ -2678,7 +2705,7 @@ class Backend:
         u = w["unit"]
 
         def n(v):
-            return f"{v:.0f}" if u == "W" or abs(v) >= 10 else f"{v:.2f}"
+            return self._num(v, u)
 
         if w["kind"] == "marker":
             line = f"{w['title']}: {n(w['value'])} {u}, past your {n(w['target'])} {u} aim."
@@ -3013,6 +3040,7 @@ class Backend:
                 "SELECT marker, ride_id FROM goal_wins WHERE user_id = ? AND goal_id = ?", (user_id, row["goal_id"]))}
         since = sorted((f for f in c["feats"] if f["start"] >= row["created_at"]), key=lambda f: f["start"])
         out, by = [], {}
+        kw = self._hl_kw(user_id, c["feats"])
         for m in g["markers"]:   # aims passed before the rider raised them (raise_aim)
             for w in ((goal.get("targets") or {}).get(m["id"]) or {}).get("met") or []:
                 out.append({"ride_id": w["ride_id"], "kind": "marker", "marker": m["id"], "title": m["name"],
@@ -3025,7 +3053,7 @@ class Backend:
                 for f in since:   # the first ride after which the marker stood at its target
                     upto = [x for x in c["feats"] if x["start"] <= f["start"]]
                     day = datetime.fromtimestamp(f["start"], c["tz"]).date()
-                    x = next((x for x in hl.four(upto, day, goal, self.me(user_id).get("ftp"))["metrics"]
+                    x = next((x for x in hl.four(upto, day, goal, self.me(user_id).get("ftp"), **kw)["metrics"]
                               if x["id"] == m["id"]), None)
                     if x and x.get("current") and x.get("target") and x["current"] >= x["target"]:
                         rid = f["ride_id"]
@@ -3062,13 +3090,17 @@ class Backend:
             kept = {r["ride_id"]: json.loads(r["data"]) for r in self.db.execute(
                 "SELECT ride_id, data FROM goal_marks WHERE user_id = ? AND goal_id = ?", (user_id, row["goal_id"]))}
         ftp = self.me(user_id).get("ftp")
+        kw = self._hl_kw(user_id, c["feats"])
         fresh = db.now() - 3 * 86400    # a ride's other devices may still be arriving: its numbers aren't final yet
         for f in since:
-            if f["ride_id"] in kept and f["start"] < fresh:
+            k = kept.get(f["ride_id"])
+            if k is not None and f["start"] < fresh and set(focus) <= set(k) and "_units" in k:
                 continue
             upto = [x for x in c["feats"] if x["start"] <= f["start"]]
             day = datetime.fromtimestamp(f["start"], c["tz"]).date()
-            vals = {x["id"]: x.get("current") for x in hl.four(upto, day, goal, ftp)["metrics"] if x["id"] in focus}
+            ms = [x for x in hl.four(upto, day, goal, ftp, **kw)["metrics"] if x["id"] in focus]
+            # Units kept too: Base reads in watts on the trainer and km/h outside, never compared across.
+            vals = {x["id"]: x.get("current") for x in ms} | {"_units": {x["id"]: x["unit"] for x in ms if x.get("unit")}}
             kept[f["ride_id"]] = vals
             with self.lock:
                 self.db.execute("INSERT OR REPLACE INTO goal_marks (user_id, goal_id, ride_id, data) VALUES (?, ?, ?, ?)",
@@ -3076,9 +3108,10 @@ class Backend:
         out = []
         high = {mid: m.get("baseline") for mid, m in focus.items()}
         for f in since:
-            for mid, v in (kept.get(f["ride_id"]) or {}).items():
+            k = kept.get(f["ride_id"]) or {}
+            for mid, v in k.items():
                 m, h = focus.get(mid), high.get(mid)
-                if m is None or v is None:
+                if m is None or v is None or (k.get("_units") or {}).get(mid, m["unit"]) != m["unit"]:
                     continue
                 if h is not None and v > h * (1 + self.STEP_MIN) and (m["unit"] != "W" or v - h >= 1):
                     out.append({"ride_id": f["ride_id"], "kind": "step", "marker": mid, "title": m["name"],
@@ -3174,7 +3207,7 @@ class Backend:
         from rideengine.analysis import goals as g
         from rideengine.analysis import headline as hl
         c = self._goal_context(user_id)
-        four = hl.four(c["feats"], c["today"], goal, self.me(user_id).get("ftp"))
+        four = hl.four(c["feats"], c["today"], goal, self.me(user_id).get("ftp"), **self._hl_kw(user_id, c["feats"]))
         return {"goal": {**goal, "targets": four["targets"]},
                 "reveal": g.reveal(goal, c["es"], c["found"], c["today"], c["rest"]),
                 "markers": g.markers(goal, c["es"], c["today"], four["metrics"]),
@@ -3185,7 +3218,8 @@ class Backend:
         goal = self.check_goal(user_id, goal)
         c = self._goal_context(user_id)
         # Targets start from where the rider is today; numbers without a value yet get theirs later.
-        goal["targets"] = hl.four(c["feats"], c["today"], {**goal, "targets": {}}, self.me(user_id).get("ftp"))["targets"]
+        goal["targets"] = hl.four(c["feats"], c["today"], {**goal, "targets": {}}, self.me(user_id).get("ftp"),
+                                  **self._hl_kw(user_id, c["feats"]))["targets"]
         with self.lock:
             self.db.execute("UPDATE goals SET active = 0, ended_at = ? WHERE user_id = ? AND active = 1", (db.now(), user_id))
             cur = self.db.execute("INSERT INTO goals (user_id, data, active, created_at) VALUES (?, ?, 1, ?)",

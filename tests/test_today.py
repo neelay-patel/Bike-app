@@ -202,7 +202,7 @@ def test_train_endpoints(env):
     client.put("/v1/goals/current", json={"objective": "faster", "aspiration": "keep_up_group"})
     t = client.get("/v1/train/today").json()
     assert t["state"] in ("session", "rest", "done") and t["greeting"] and t["goal"]["title"]
-    assert {m["id"] for m in t["goal"]["markers"]} <= {"sustained", "punch"}
+    assert {m["id"] for m in t["goal"]["markers"]} <= {"sustained", "punch", "base"}
     # What's Next names its sessions, and each opens its own page: how to ride it, part by part.
     for n in t["next"]:
         assert n["when"] and n["session"]["steps"] and n["date"] > t["date"]

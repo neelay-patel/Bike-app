@@ -112,7 +112,7 @@ struct RaiseAimButton: View {
 extension View {
     /// The choices behind "Raise the aim": the two next aims, keep the one you have, or not now.
     func raiseAimDialog(_ raising: Binding<TrainGoal.Marker?>, model: AppModel) -> some View {
-        let d = { (m: TrainGoal.Marker, v: Double) in Format.number(v, decimals: m.unit == "W" || m.unit == "%" ? 0 : 2) }
+        let d = { (m: TrainGoal.Marker, v: Double) in Format.number(v, decimals: m.unit == "W" || m.unit == "%" ? 0 : m.unit == "km/h" ? 1 : 2) }
         return confirmationDialog(raising.wrappedValue.map { "A new aim for \($0.name.lowercased())" } ?? "",
                                   isPresented: Binding(get: { raising.wrappedValue != nil },
                                                        set: { if !$0 { raising.wrappedValue = nil } }),

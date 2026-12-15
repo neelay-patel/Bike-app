@@ -116,6 +116,8 @@ Neelay's call: use the term **zone 2**, the one zone name every rider knows; pla
   16 minutes read 108 W against a usual 126). Each ride's zone 2 card says its watts against the 4 weeks before;
   the Zone 2 page shows 14 weeks of dots (each the 4 weeks ending that week, the scale starting 10% under the lowest
   so a small change looks small), one sentence, the months, and the latest steady rides. Canvas board 4 (A and B).
+  **Base** in the four numbers and the goal card is this number (D, 14 Dec 2026: it replaced Efficiency); outside
+  with no steady trainer ride in 56 days it reads km/h on flat, steady minutes at zone 2 (`headline._base`).
 - **The AI coach** gets the split as percentages, never the range (it's worked out from resting heart rate).
 
 ## The rules

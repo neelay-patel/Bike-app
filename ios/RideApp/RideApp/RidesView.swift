@@ -1041,7 +1041,7 @@ struct RideGoalRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var unit: String { goal.unit ?? "" }
-    private var decimals: Int { unit == "W" || unit == "%" ? 0 : 2 }
+    private var decimals: Int { unit == "W" || unit == "%" ? 0 : unit == "km/h" ? 1 : 2 }
     private var progress: Double? {
         guard let v = goal.value, let t = goal.target, let s = goal.start, t > s else { return nil }
         return (v - s) / (t - s)

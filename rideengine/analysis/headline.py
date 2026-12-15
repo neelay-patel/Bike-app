@@ -2,7 +2,9 @@
 
 1. Sustained power (FTP): holding the group's pace.
 2. Punch (best minute): closing a gap, getting over a rise.
-3. Efficiency (watts, or metres, per heartbeat at a steady effort): the aerobic engine underneath.
+3. Base (watts at an easy zone 2 heart rate; outdoors without power, km/h on the flat at it): the aerobic engine
+   underneath. It replaced Efficiency (watts or metres per heartbeat) on 14 Dec 2026: the same engine, read at one
+   heart rate, so it's easier to read and fairer ride to ride, and it's what zone 2 riding trains (zone2.py).
 4. Durability (how well output per heartbeat holds late in long rides): legs when the group splits.
 
 Each has its current value, a history (one value per ride), and a target from the rider's goal. Targets
@@ -16,27 +18,28 @@ import statistics
 from datetime import date, datetime, timedelta
 
 from ..model import Ride, power_series
+from . import zone2 as z2
 from .fitness import efficiency_windows
 
 POWER_DAYS = 120          # power bests (and the FTP estimate) come from this recent a window
-EFF_DAYS = 56             # efficiency from power when there are power rides this recent, else from speed
+BASE_DAYS = 56            # base from power when there's a steady trainer ride this recent, else km/h outside
 WARMUP_S = 600            # heart rate lags at the start: leave out the first 10 minutes
 WINDOW_S = 300            # steady 5-minute windows for efficiency
 HOLD_MIN_S = 2 * 3600     # durability needs a ride of two hours or more
 HR_HOLD_S = 10            # a heart-rate reading holds for up to this long
 
-IDS = ["sustained", "punch", "efficiency", "durability"]
+IDS = ["sustained", "punch", "base", "durability"]
 
 # Which of the four each goal leans on (the "focus"); their targets stretch further.
-FOCUS = {"keep_up_group": ["sustained", "punch"], "sprint": ["punch"], "more_power": ["sustained", "punch"],
-         "beat_my_roads": ["sustained", "efficiency"], "climb_faster": ["sustained"], "own_climbs": ["sustained"],
-         "first_distance": ["durability", "efficiency"], "all_day": ["durability", "efficiency"],
+FOCUS = {"keep_up_group": ["sustained", "punch", "base"], "sprint": ["punch"], "more_power": ["sustained", "punch"],
+         "beat_my_roads": ["sustained", "base"], "climb_faster": ["sustained"], "own_climbs": ["sustained"],
+         "first_distance": ["durability", "base"], "all_day": ["durability", "base"],
          "event": ["durability", "sustained"]}
 
 ACTION = {
     "sustained": "Long steady efforts just under your limit: 2 x 20 minutes, or tempo on the rollers.",
     "punch": "Short, hard efforts, 30 seconds to 2 minutes, again and again, with easy riding between.",
-    "efficiency": "Easy, steady hours: most of your riding at a pace you could hold a conversation at.",
+    "base": "Easy, steady hours in zone 2: most of your riding at a pace you could hold a conversation at.",
     "durability": "One longer ride each week, eating and drinking from the first hour.",
 }
 
@@ -110,8 +113,10 @@ def _metric(mid: str, label: str, plain: str, unit: str, decimals: int, current,
             "detail": detail, "how": detail, "action": ACTION[mid]}
 
 
-def current(feats: list[dict], today: date, ftp_own: float | None = None) -> list[dict]:
-    """The four as they stand, from stored ride features (oldest first), without targets."""
+def current(feats: list[dict], today: date, ftp_own: float | None = None, zone2: list | None = None,
+            tz=None) -> list[dict]:
+    """The four as they stand, from stored ride features (oldest first), without targets. `zone2`: the rider's
+    range (bpm), for Base."""
     feats = sorted(feats, key=lambda f: f["start"])
     recent_cut = datetime.combine(today - timedelta(days=POWER_DAYS), datetime.min.time()).timestamp()
     pc = [f for f in feats if f.get("power_curve")]
@@ -135,20 +140,7 @@ def current(feats: list[dict], today: date, ftp_own: float | None = None) -> lis
         "Ride with the KICKR (or a power meter) to measure this.",
         f"Best minute in the last {POWER_DAYS} days." if b60 else None)
 
-    eff_cut = datetime.combine(today - timedelta(days=EFF_DAYS), datetime.min.time()).timestamp()
-    by_power = [f for f in feats if f.get("w_per_beat")]
-    by_speed = [f for f in feats if f.get("m_per_beat")]
-    if by_power and by_power[-1]["start"] >= eff_cut:
-        hist = [{"date": _day(f["start"]), "value": f["w_per_beat"]} for f in by_power]
-        unit, how = "W/beat", "Watts for each heartbeat a minute, on steady stretches."
-    else:
-        hist = [{"date": _day(f["start"]), "value": f["m_per_beat"]} for f in by_speed]
-        unit, how = "m/beat", "Metres travelled for each heartbeat, on flat, steady stretches."
-    eff_now = round(statistics.median(h["value"] for h in hist[-5:]), 2) if hist else None
-    efficiency = _metric(
-        "efficiency", "Efficiency", "What you get from each heartbeat at a steady effort. It rises as your "
-        "aerobic engine grows.", unit, 2, eff_now, hist,
-        "Needs steady riding with heart rate: 20 minutes or more.", how if hist else None)
+    base = _base(feats, today, zone2, tz)
 
     holds = [f for f in feats if f.get("hold")]
     # Single rides are noisy outdoors (wind, a long climb late on): the median of the last five, and
@@ -160,7 +152,31 @@ def current(feats: list[dict], today: date, ftp_own: float | None = None) -> lis
         "Needs a ride of two hours or more.",
         "Your last five long rides: the last quarter against the first half, for the same heart rate."
         if holds else None)
-    return [sustained, punch, efficiency, durability]
+    return [sustained, punch, base, durability]
+
+
+def _base(feats: list[dict], today: date, rng: list | None, tz) -> dict:
+    """Base: watts at zone 2 over the last 4 weeks of steady trainer rides, as the Zone 2 page's last column
+    shows it (zone2.weeks); with none in about 8 weeks, km/h on the flat at zone 2 from outdoor rides."""
+    plain_w = "The power you hold at an easy zone 2 heart rate. It rises as your aerobic engine grows."
+    plain_s = "Your speed on the flat at an easy zone 2 heart rate. It rises as your aerobic engine grows."
+    pending = "Needs 20 minutes or more in zone 2 on the trainer, or steady riding on the flat outside."
+    if not rng:
+        return _metric("base", "Base", plain_w, "W", 0, None, [],
+                       "Needs your zone 2: ten rides with heart rate and a resting heart rate, or set your own.", None)
+    cut = datetime.combine(today - timedelta(days=BASE_DAYS), datetime.min.time(), tz).timestamp()
+    for speed in (False, True):
+        rides = z2.flat_rides(feats, rng) if speed else z2.steady_rides(feats, rng)
+        if not rides or rides[-1]["start"] < cut:
+            continue
+        wk = z2.weeks(feats, rng, tz, today, n=BASE_DAYS // 7 + 1, speed=speed)
+        known = [w["kmh" if speed else "watts"] for w in wk if w["kmh" if speed else "watts"]]
+        hist = [{"date": _day(r["start"]), "value": r["kmh" if speed else "watts"]} for r in rides]
+        how = (f"Your last 4 weeks of steady riding at {rng[0]}–{rng[1]} bpm"
+               + (", on the flat outside." if speed else ", on the trainer."))
+        return _metric("base", "Base", plain_s if speed else plain_w, "km/h" if speed else "W", 1 if speed else 0,
+                       known[-1], hist, pending, how)
+    return _metric("base", "Base", plain_w, "W", 0, None, [], pending, None)
 
 
 def targets(metrics: list[dict], aspiration: str | None) -> dict[str, dict]:
@@ -175,8 +191,8 @@ def targets(metrics: list[dict], aspiration: str | None) -> dict[str, dict]:
         f = m["id"] in focus
         if m["id"] in ("sustained", "punch"):
             t = round(v * (1.10 if f else 1.05))
-        elif m["id"] == "efficiency":
-            t = round(v * (1.06 if f else 1.03), 2)
+        elif m["id"] == "base":
+            t = round(v * (1.06 if f else 1.03), m["decimals"])
         else:
             t = min(100, round(v + (5 if f else 2)))
             t = max(t, round(v) + 1) if v < 100 else t
@@ -184,16 +200,17 @@ def targets(metrics: list[dict], aspiration: str | None) -> dict[str, dict]:
     return out
 
 
-def four(feats: list[dict], today: date, goal: dict | None = None, ftp_own: float | None = None) -> dict:
+def four(feats: list[dict], today: date, goal: dict | None = None, ftp_own: float | None = None,
+         zone2: list | None = None, tz=None) -> dict:
     """The headline card: the four with targets (from the goal's stored targets, new ones for metrics
     that have gained a value since), progress towards each, and one line on what to work on next.
     `stored_targets` in the result is what the goal should keep (changed only when new targets appeared)."""
-    ms = current(feats, today, ftp_own)
+    ms = current(feats, today, ftp_own, zone2, tz)
     asp = (goal or {}).get("aspiration")
-    stored = dict((goal or {}).get("targets") or {})
+    stored = {k: v for k, v in ((goal or {}).get("targets") or {}).items() if k in IDS}   # efficiency's goes (14 Dec)
     fresh = targets(ms, asp)
     for mid, t in fresh.items():
-        # A new target when there's none yet, or the unit changed (efficiency switched from speed to power).
+        # A new target when there's none yet, or the unit changed (base switched between watts and km/h).
         if mid not in stored or stored[mid].get("unit") != t["unit"]:
             stored[mid] = t
     focus = FOCUS.get(asp or "", [])

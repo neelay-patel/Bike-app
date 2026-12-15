@@ -93,6 +93,11 @@ def test_efficiency_on_flat_steady_ride():
     r = merge([line_ride(30, kmh=30), watch(T0, 30, bpm=150)])
     # 30 km/h = 500 m/min; at 150 bpm that's 3.33 m per beat
     assert abs(efficiency(r) - 3.33) < 0.05
+    # The same flat, steady minutes by heart rate (14 Dec 2026): speed at zone 2 outside, for Base without power.
+    from rideengine.analysis import zone2
+    h = zone2.flat_hist(r)
+    assert h["lo"] == 150 and sum(h["s"]) >= 20 * 60
+    assert abs(zone2.kmh([h], [145, 155])["kmh"] - 30) < 0.5 and zone2.kmh([h], [125, 136]) is None
 
 
 def test_gpx_reads_apple_style_extensions():

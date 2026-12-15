@@ -339,7 +339,7 @@ private struct GoalCardScene: View {
                     if let m = marker, let aims = m.nextAims, !aims.isEmpty {
                         Menu {
                             ForEach(Array(aims.enumerated()), id: \.offset) { i, aim in
-                                Button("\(Format.number(aim, decimals: m.unit == "W" ? 0 : 2)) \(m.unit) · \(i == 0 ? "a steady step" : "a big step")") {
+                                Button("\(Format.number(aim, decimals: m.unit == "W" ? 0 : m.unit == "km/h" ? 1 : 2)) \(m.unit) · \(i == 0 ? "a steady step" : "a big step")") {
                                     Task {
                                         try? await APIClient().raiseAim(m.id, to: aim)
                                         await model.refresh()

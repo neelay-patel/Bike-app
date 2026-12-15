@@ -266,7 +266,7 @@ struct HeadlineCard: View {
                     ForEach((model.today?.goal?.markers ?? []).filter { !($0.nextAims ?? []).isEmpty }, id: \.id) { m in
                         Menu("Raise the \(m.name.lowercased()) aim") {
                             ForEach(Array((m.nextAims ?? []).enumerated()), id: \.offset) { i, aim in
-                                Button("\(Format.number(aim, decimals: m.unit == "W" ? 0 : 2)) \(m.unit) · \(i == 0 ? "a steady step" : "a big step")") {
+                                Button("\(Format.number(aim, decimals: m.unit == "W" ? 0 : m.unit == "km/h" ? 1 : 2)) \(m.unit) · \(i == 0 ? "a steady step" : "a big step")") {
                                     Task {
                                         try? await APIClient().raiseAim(m.id, to: aim)
                                         await model.refresh()

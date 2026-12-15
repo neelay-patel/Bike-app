@@ -26,7 +26,7 @@ def setup(be, uid, monkeypatch, week=WEEK):
         be.db.execute("INSERT INTO goals (user_id, data, created_at) VALUES (?, ?, 0)", (uid, json.dumps({})))
     calls = []
 
-    def four(upto, day, goal, ftp):   # punch passes its target from ride b on
+    def four(upto, day, goal, ftp, **kw):   # punch passes its target from ride b on
         calls.append(len(upto))
         return {"metrics": [{"id": "punch", "current": 273 if len(upto) >= 2 else 210, "target": 223}]}
     monkeypatch.setattr(hl, "four", four)
@@ -72,7 +72,7 @@ def steps_setup(be, uid, monkeypatch, values):
                         "punch": {"baseline": 203, "target": 223, "unit": "W"}}}
     with be.lock:
         be.db.execute("INSERT INTO goals (user_id, data, created_at) VALUES (?, ?, 0)", (uid, json.dumps(goal)))
-    monkeypatch.setattr(hl, "four", lambda upto, day, goal, ftp: {"metrics": [
+    monkeypatch.setattr(hl, "four", lambda upto, day, goal, ftp, **kw: {"metrics": [
         {"id": "sustained", "current": values[len(upto) - 1], "target": 162}]})
 
 
@@ -139,7 +139,7 @@ def test_a_passed_aim_can_be_kept(env, monkeypatch):
     be, uid, client, _ = env
     steps_setup(be, uid, monkeypatch, [150, 150, 150])
     monkeypatch.setattr(be, "_goal_markers", type(be)._goal_markers.__get__(be))   # the real one, not the setup's
-    monkeypatch.setattr(hl, "four", lambda upto, day, goal, ftp: {"metrics": [
+    monkeypatch.setattr(hl, "four", lambda upto, day, goal, ftp, **kw: {"metrics": [
         {"id": "punch", "label": "Punch", "plain": "Your best minute.", "unit": "W", "current": 273,
          "target": (goal["targets"]["punch"])["target"], "focus": True}]})
     aims = lambda: be._goal_markers(uid, be._plan_context(uid))["markers"][0]["next_aims"]
@@ -152,10 +152,10 @@ def test_a_passed_aim_can_be_kept(env, monkeypatch):
 
 def test_the_review_says_what_you_gained_since_the_goal_began():
     from backend.service import Backend
-    goal = {"targets": {"sustained": {"baseline": 147}, "punch": {"baseline": 203}, "efficiency": {"baseline": 1.05}}}
+    goal = {"targets": {"sustained": {"baseline": 147}, "punch": {"baseline": 203}, "base": {"baseline": 124}}}
     markers = [{"id": "sustained", "name": "Sustained power", "unit": "W", "current": 154},
                {"id": "punch", "name": "Punch", "unit": "W", "current": 273},
-               {"id": "efficiency", "name": "Efficiency", "unit": "W/beat", "current": 1.03}]
+               {"id": "base", "name": "Base", "unit": "W", "current": 122}]
     assert Backend._gains_line(goal, markers) == "Since your goal began: punch up 70 W, sustained power up 7 W."
     assert Backend._gains_line(goal, markers[2:]) is None and Backend._gains_line(None, markers) is None
 

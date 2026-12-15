@@ -113,3 +113,12 @@ in CLAUDE.md; this is the background, for when a rule is questioned or a change 
   starts higher. The ride screen keeps Share and What you did.
 - **The look is direction D** (13 Nov 2026, `docs/design.md`): porcelain, serif titles, Plex text, dot-matrix heroes,
   the collectible ride card.
+
+## Base replaces Efficiency in the four numbers (14 Dec 2026)
+Efficiency (watts or metres per heartbeat) and watts at zone 2 read the same engine, so the four numbers now carry
+**Base**: watts at the rider's zone 2 heart rate on steady trainer rides (20 minutes or more in zone 2), the number the
+Zone 2 page tracks. With no steady trainer ride in 56 days (spring and summer outside, no power meter), Base reads
+km/h on flat, steady minutes outside at zone 2, and goal steps and the review never compare watts with km/h. Base is a
+focus number for keeping up with the group, beating your roads, a first distance and all day. A goal set before Base
+existed starts it from its first value after a ride since the goal began (Neelay: 124 W, aim 131), so gains count.
+No separate "check ride" every 4 weeks: the plan's regular easy rides and the per-ride watts row do that job.

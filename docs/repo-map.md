@@ -20,7 +20,9 @@ module does, the APIs, the design choices and their dates). Decisions and the re
   indoor climbs), pauses, cool-down, heart rate at matched power early vs late, climbs. Rule-based lines; an AI may
   retell them later, only from these numbers. API `GET /v1/efforts/{any ride id}`; `/v1/rides` items carry `effort`.
 - `rideengine/analysis/headline.py`: the four headline numbers on top of You (17 Nov 2026): sustained power (FTP),
-  punch (best minute), efficiency (W/beat on steady trainer stretches, else m/beat on flat steady outdoor minutes) and
+  punch (best minute), base (watts at zone 2 over the last 4 weeks of steady trainer rides, as the Zone 2 page's last
+  column; with no steady trainer ride in 56 days, km/h on flat, steady outdoor minutes at zone 2, `zone2.flat_hist`;
+  replaced efficiency 14 Dec 2026, and a running goal's new Base starts from its first value since the goal began) and
   durability (late vs early efficiency on 2 h+ rides). Targets come from the goal and are kept with it (fixed baseline);
   the goal's markers are these four, nothing route-specific.
 - `rideengine/analysis/goals.py`: the coaching engine's goals: options in the rider's words, seasons, the reveal (solo pace, drafting estimate, what to build), markers read from ordinary riding (rating, home loop speed at the same heart rate, climb, power curve). API `/v1/goals/options|preview|current`. See `docs/coaching.md`.

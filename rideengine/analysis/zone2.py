@@ -12,6 +12,8 @@ zone2_range(...)    -> the rider's range and where it came from.
 split(hists, rng)   -> % of moving time in zone 2, above and below.
 watts(hists, rng)   -> average watts while heart rate was in zone 2 (the proof it's working, when it rises).
 trend(feats, rng)   -> watts at zone 2, month by month.
+flat_hist(ride)     -> per ride, stored (outdoors): seconds and metres on flat, steady minutes at each heart rate.
+kmh(flats, rng)     -> speed on the flat at zone 2: the base outdoors, with no power meter (14 Dec 2026).
 steady_rides(...)   -> rides with STEADY_S or more in zone 2 with power: the only ones a fair base number counts.
 weeks(...)          -> watts at zone 2 week by week (each the 4 weeks ending that week), for the dots.
 usual(...)          -> the 4 weeks before a ride, to say how its watts at zone 2 compare.
@@ -31,6 +33,7 @@ WARMUP_S = 600
 NEAR = 6               # bpm above the range a steady ride can still say "your zone 2 may reach higher"
 STEADY_S = 20 * 60     # a ride's watts at zone 2 count with 20 minutes or more in the zone: in an interval session the
                        # zone 2 minutes are recoveries, where heart rate lags power, and they'd pull the number down
+FLAT_S = 10 * 60       # outdoors: flat, steady minutes in zone 2 a ride needs for its speed at zone 2 to count
 EASY_SHARE = 80        # % of a week's riding at zone 2 or easier that polarized training points to (`easy-most`)
 
 
@@ -80,6 +83,23 @@ def hist(ride) -> dict | None:
     if any(ps):
         out |= {"ps": ps, "w": [round(x) for x in w]}
     return out
+
+
+def flat_hist(ride) -> dict | None:
+    """Outdoors: {"lo": lowest bpm, "s": [seconds at lo, lo+1, ...], "m": [metres]} over flat (<1.5%), steady
+    (18-40 km/h) minutes, by each minute's average heart rate (fitness.flat_windows, as efficiency reads them)."""
+    if ride.indoor:
+        return None
+    from .fitness import flat_windows
+    ws = [(dt, dd, round(hr)) for _, dt, dd, hr in flat_windows(ride) if 40 <= hr <= 230]
+    if not ws:
+        return None
+    lo, hi = min(w[2] for w in ws), max(w[2] for w in ws)
+    sec, m = [0] * (hi - lo + 1), [0] * (hi - lo + 1)
+    for dt, dd, h in ws:
+        sec[h - lo] += round(dt)
+        m[h - lo] += round(dd)
+    return {"lo": lo, "s": sec, "m": m}
 
 
 def steady(ride) -> dict | None:
@@ -168,6 +188,30 @@ def watts(hists: list[dict | None], rng: list, min_s: int = 15 * 60) -> dict | N
     return {"watts": round(ws / sec), "minutes": round(sec / 60)} if sec >= min_s else None
 
 
+def kmh(flats: list[dict | None], rng: list, min_s: int = FLAT_S) -> dict | None:
+    """Average speed on flat, steady minutes while heart rate was in zone 2: {"kmh", "minutes"}."""
+    lo, hi = rng
+    sec = m = 0
+    for h in flats:
+        if not h:
+            continue
+        for i, n in enumerate(h["s"]):
+            if lo <= h["lo"] + i <= hi:
+                sec += n
+                m += h["m"][i]
+    return {"kmh": round(m / sec * 3.6, 1), "minutes": round(sec / 60)} if sec >= min_s else None
+
+
+def _flat(feats: list[dict], rng: list) -> list[dict]:
+    return [f for f in feats if f.get("z2_flat") and kmh([f["z2_flat"]], rng)]
+
+
+def flat_rides(feats: list[dict], rng: list) -> list[dict]:
+    """Outdoor rides with FLAT_S or more of flat, steady riding in zone 2, oldest first."""
+    return [{"ride_id": f["ride_id"], "start": f["start"], **kmh([f["z2_flat"]], rng)}
+            for f in sorted(_flat(feats, rng), key=lambda f: f["start"])]
+
+
 def _steady(feats: list[dict], rng: list) -> list[dict]:
     return [f for f in feats if f.get("hr_hist") and "ps" in f["hr_hist"]
             and watts([f["hr_hist"]], rng, min_s=STEADY_S)]
@@ -192,18 +236,25 @@ def trend(feats: list[dict], rng: list, tz=None, months: int = 6) -> list[dict]:
     return out[-months:]
 
 
-def weeks(feats: list[dict], rng: list, tz, today: date, n: int = 14) -> list[dict]:
+def weeks(feats: list[dict], rng: list, tz, today: date, n: int = 14, speed: bool = False) -> list[dict]:
     """Watts at zone 2 for each of the last `n` weeks (Monday starts), each the 4 weeks ending that week so one
-    ride doesn't swing it, from steady rides only: {"week", "watts", "minutes"}, watts None with none in them."""
-    steady = _steady(feats, rng)
+    ride doesn't swing it, from steady rides only: {"week", "watts", "minutes"}, watts None with none in them.
+    `speed`: km/h on the flat at zone 2 from outdoor rides instead, in "kmh"."""
+    rides = _flat(feats, rng) if speed else _steady(feats, rng)
     monday = today - timedelta(days=today.weekday())
     out = []
     for k in range(n - 1, -1, -1):
         ws = monday - timedelta(weeks=k)
         a = datetime.combine(ws - timedelta(weeks=3), time(), tz).timestamp()
         b = datetime.combine(ws + timedelta(days=7), time(), tz).timestamp()
-        w = watts([f["hr_hist"] for f in steady if a <= f["start"] < b], rng, min_s=STEADY_S)
-        out.append({"week": ws.isoformat(), "watts": w["watts"] if w else None, "minutes": w["minutes"] if w else 0})
+        inside = [f for f in rides if a <= f["start"] < b]
+        if speed:
+            w = kmh([f["z2_flat"] for f in inside], rng)
+            out.append({"week": ws.isoformat(), "kmh": w["kmh"] if w else None, "minutes": w["minutes"] if w else 0})
+        else:
+            w = watts([f["hr_hist"] for f in inside], rng, min_s=STEADY_S)
+            out.append({"week": ws.isoformat(), "watts": w["watts"] if w else None,
+                        "minutes": w["minutes"] if w else 0})
     return out
 
 
